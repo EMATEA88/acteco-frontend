@@ -5,8 +5,11 @@ import {
   CheckCircle,
   Copy,
   X,
-  Printer
+  Printer,
+  DownloadSimple
 } from "@phosphor-icons/react"
+
+import { jsPDF } from "jspdf"
 
 import {
   TransactionService,
@@ -486,103 +489,64 @@ export default function TransactionDetails() {
   // OPERADORA
   // ===================================================
 
-  const getOperatorName = () => {
-    const receipt =
-      transaction?.metadata?.receipt
+  
+const getOperatorName = (): string => {
+  const receipt = transaction?.metadata?.receipt;
+  const serviceRequest = transaction?.serviceRequest;
 
-    const serviceRequest =
-      transaction?.serviceRequest
+  // Fontes que podem identificar a operadora real.
+  const candidates = [
+    serviceRequest?.providerName,
+    serviceRequest?.serviceName,
+    serviceRequest?.planName,
+    serviceRequest?.serviceGroupName,
+    receipt?.plan,
+    receipt?.service,
+    receipt?.provider,
+    transaction?.metadata?.providerName,
+    transaction?.metadata?.planName,
+    transaction?.description,
+  ];
 
-    const rawName = (
-      receipt?.provider ??
-      receipt?.partner ??
-      serviceRequest?.providerName ??
-      serviceRequest?.partnerName ??
-      transaction?.metadata?.partnerName ??
-      transaction?.metadata?.providerName ??
-      transaction?.description ??
-      ""
-    ).toUpperCase()
+  const knownOperators = [
+    "UNITEL",
+    "MOVICEL",
+    "AFRICELL",
+    "BAZZA",
+    "DSTV",
+    "ZAP",
+    "ENDE",
+    "EPAL",
+    "PREMIERBET",
+    "BANTUBET",
+    "ELEPHANTBET",
+  ];
 
-    if (
-      rawName.includes("UNITEL")
-    ) {
-      return "UNITEL"
-    }
+  // Identifica a operadora pelo nome presente nas fontes.
+  for (const candidate of candidates) {
+    if (!candidate) continue;
 
-    if (
-      rawName.includes("MOVICEL")
-    ) {
-      return "MOVICEL"
-    }
+    const normalized = String(candidate).toUpperCase().trim();
 
-    if (
-      rawName.includes("AFRICELL")
-    ) {
-      return "AFRICELL"
-    }
+    const operator = knownOperators.find((name) =>
+      normalized.includes(name)
+    );
 
-    if (
-      rawName.includes("BAZZA")
-    ) {
-      return "BAZZA"
-    }
-
-    if (
-      rawName.includes("DSTV")
-    ) {
-      return "DSTV"
-    }
-
-    if (
-      rawName.includes("ZAP")
-    ) {
-      return "ZAP"
-    }
-
-    if (
-      rawName.includes("ENDE")
-    ) {
-      return "ENDE"
-    }
-
-    if (
-      rawName.includes("EPAL")
-    ) {
-      return "EPAL"
-    }
-
-    if (
-      rawName.includes("PREMIERBET") ||
-      rawName.includes("PBET")
-    ) {
-      return "PREMIERBET"
-    }
-
-    if (
-      rawName.includes("BANTUBET") ||
-      rawName.includes("BBET")
-    ) {
-      return "BANTUBET"
-    }
-
-    if (
-      rawName.includes("ELEPHANTBET") ||
-      rawName.includes("EBET")
-    ) {
-      return "ELEPHANTBET"
-    }
-
-    return (
-      receipt?.provider ??
-      receipt?.partner ??
-      serviceRequest?.providerName ??
-      serviceRequest?.partnerName ??
-      transaction?.metadata?.partnerName ??
-      transaction?.metadata?.providerName ??
-      "EMATEA"
-    )
+    if (operator) return operator;
   }
+
+  // AKI é parceiro de integração, não uma operadora.
+  const fallback = candidates.find((candidate) => {
+    if (!candidate) return false;
+
+    const value = String(candidate).trim().toUpperCase();
+
+    return value !== "AKI" && value !== "EMATEA";
+  });
+
+  return fallback ? String(fallback) : "EMATEA";
+};
+
 
   // ===================================================
   // LOGO
@@ -709,6 +673,302 @@ export default function TransactionDetails() {
       ? ["PAID", "COMPLETED"].includes(String(transaction.status).toUpperCase())
       : ["SUCCESS", "COMPLETED"].includes(String(storedReceipt?.status ?? "").toUpperCase()) ||
         ["SUCCESS", "COMPLETED"].includes(String(providerResponse?.Status ?? "").toUpperCase())
+
+
+       
+const handleDownloadPdf = async () => {
+  if (!transaction || !isPaid) return;
+
+  try {
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a5"
+    });
+
+    const pageWidth = 148;
+    const pageHeight = 210;
+    const center = pageWidth / 2;
+    const margin = 13;
+
+    // PALETA EMATEA
+    const colors = {
+      background: [231, 245, 253] as [number, number, number],
+      primary: [8, 43, 62] as [number, number, number],
+      secondary: [65, 100, 120] as [number, number, number],
+      accent: [0, 145, 190] as [number, number, number],
+      divider: [190, 220, 237] as [number, number, number],
+      success: [13, 135, 75] as [number, number, number],
+      successBg: [211, 243, 226] as [number, number, number]
+    };
+
+    // FUNDO AZUL-BEBÉ
+    pdf.setFillColor(...colors.background);
+    pdf.rect(0, 0, pageWidth, pageHeight, "F");
+
+    // LOGÓTIPO CIRCULAR
+    try {
+      const image = new Image();
+      image.src = "/logo.png";
+
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(
+          new Error("Não foi possível carregar o logótipo.")
+        );
+      });
+
+      const canvas = document.createElement("canvas");
+      const size = 512;
+
+      canvas.width = size;
+      canvas.height = size;
+
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Não foi possível preparar o logótipo.");
+      }
+
+      context.clearRect(0, 0, size, size);
+      context.save();
+
+      context.beginPath();
+      context.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+      context.clip();
+
+      // Recorte circular centralizado
+      const imageSize = Math.min(image.width, image.height);
+      const sourceX = (image.width - imageSize) / 2;
+      const sourceY = (image.height - imageSize) / 2;
+
+      context.drawImage(
+        image,
+        sourceX,
+        sourceY,
+        imageSize,
+        imageSize,
+        0,
+        0,
+        size,
+        size
+      );
+
+      context.restore();
+
+      const logoData = canvas.toDataURL("image/png");
+
+      pdf.addImage(
+        logoData,
+        "PNG",
+        center - 12,
+        9,
+        24,
+        24
+      );
+    } catch (error) {
+      console.warn("Erro ao carregar o logótipo:", error);
+    }
+
+    // CABEÇALHO
+    pdf.setTextColor(...colors.primary);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(19);
+    pdf.text("EMATEA", center, 40, {
+      align: "center"
+    });
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(...colors.secondary);
+
+    pdf.text(
+      "COMPROVATIVO DE OPERAÇÃO",
+      center,
+      46,
+      { align: "center" }
+    );
+
+    // LINHA DECORATIVA
+    pdf.setDrawColor(...colors.accent);
+    pdf.setLineWidth(0.7);
+    pdf.line(53, 50, 95, 50);
+
+    // ESTADO DA OPERAÇÃO
+    pdf.setFillColor(...colors.successBg);
+    pdf.roundedRect(
+      34,
+      55,
+      80,
+      11,
+      5,
+      5,
+      "F"
+    );
+
+    pdf.setTextColor(...colors.success);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9);
+
+    pdf.text(
+      "TRANSACAO CONCLUIDA",
+      center,
+      62,
+      { align: "center" }
+    );
+
+    // MONTANTE EM DESTAQUE
+    const amount = Number(transaction.amount).toLocaleString("pt-AO");
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(...colors.secondary);
+
+    pdf.text("VALOR DA OPERACAO", center, 77, {
+      align: "center"
+    });
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(23);
+    pdf.setTextColor(...colors.primary);
+
+    pdf.text(amount, center, 88, {
+      align: "center"
+    });
+
+    pdf.setFontSize(9);
+    pdf.setTextColor(...colors.accent);
+
+    pdf.text(
+      transaction.currency ?? "AOA",
+      center,
+      94,
+      { align: "center" }
+    );
+
+    // DADOS DA OPERAÇÃO
+    let y = 108;
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9);
+    pdf.setTextColor(...colors.primary);
+
+    pdf.text("DETALHES DA OPERACAO", margin, y);
+
+    y += 7;
+
+    const rows: Array<[string, string]> = [
+      ["ID da operação", String(operationId ?? "-")],
+      ["Referência", String(customerReference ?? "-")],
+      ["Operadora", String(operatorName ?? "-")],
+      [
+        "Serviço",
+        String(
+          storedReceipt?.plan ??
+          serviceRequest?.planName ??
+          serviceRequest?.serviceName ??
+          transaction.metadata?.planName ??
+          transaction.description ??
+          "Operação EMATEA"
+        )
+      ],
+      [
+        "Data",
+        new Date(transaction.createdAt).toLocaleString("pt-AO")
+      ],
+      ["Estado", "CONCLUIDO"]
+    ];
+
+    if (customerName) {
+      rows.push(["Cliente", String(customerName)]);
+    }
+
+    if (voucherPin) {
+      rows.push(["PIN de carregamento", String(voucherPin)]);
+    }
+
+    rows.forEach(([label, value]) => {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(8);
+      pdf.setTextColor(...colors.secondary);
+
+      pdf.text(label, margin, y);
+
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(8);
+      pdf.setTextColor(...colors.primary);
+
+      const lines = pdf.splitTextToSize(
+        value,
+        76
+      );
+
+      pdf.text(
+        lines,
+        pageWidth - margin,
+        y,
+        { align: "right" }
+      );
+
+      const rowHeight = Math.max(9, lines.length * 4 + 3);
+
+      y += rowHeight;
+
+      pdf.setDrawColor(...colors.divider);
+      pdf.setLineWidth(0.2);
+
+      pdf.line(
+        margin,
+        y - 3,
+        pageWidth - margin,
+        y - 3
+      );
+    });
+
+    // RODAPÉ DINÂMICO
+    const footerY = Math.max(y + 10, 187);
+
+    pdf.setDrawColor(...colors.divider);
+    pdf.line(35, footerY - 5, 113, footerY - 5);
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9);
+    pdf.setTextColor(...colors.primary);
+
+    pdf.text("EMATEA", center, footerY + 1, {
+      align: "center"
+    });
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(7);
+    pdf.setTextColor(...colors.secondary);
+
+    pdf.text(
+      "Obrigado por utilizar os nossos serviços.",
+      center,
+      footerY + 6,
+      { align: "center" }
+    );
+
+    pdf.text(
+      "Comprovativo gerado eletronicamente.",
+      center,
+      footerY + 10,
+      { align: "center" }
+    );
+
+    // DESCARREGAR PDF
+    const safeId = String(operationId ?? transaction.id)
+      .replace(/[^a-zA-Z0-9-_]/g, "");
+
+    pdf.save(`EMATEA-Comprovativo-${safeId}.pdf`);
+
+  } catch (error) {
+    console.error("Erro ao gerar comprovativo PDF:", error);
+    alert("Não foi possível gerar o comprovativo PDF.");
+  }
+};
+
 
   // ===================================================
   // RENDER
@@ -862,18 +1122,33 @@ export default function TransactionDetails() {
 
               <div className="px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
 
-                {!isStandaloneRequest && (
-                  <button
-                    type="button"
-                    onClick={handlePrint}
-                    disabled={isPrinting}
-                    className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#08a9e0] px-5 py-3 text-sm font-extrabold text-white shadow-[0_8px_24px_rgba(8,169,224,0.18)] transition hover:bg-[#0797c9] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Printer size={19} weight="bold" />
-                    {isPrinting ? "A preparar impressão..." : "Imprimir comprovativo"}
-                  </button>
-                )}
+                <div className="mt-3 flex w-full items-center gap-2">
 
+  {!isStandaloneRequest && (
+    <button
+      type="button"
+      onClick={handlePrint}
+      disabled={isPrinting}
+      className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#08a9e0] px-4 py-3 text-sm font-extrabold text-white shadow-[0_8px_24px_rgba(8,169,224,0.18)] transition hover:bg-[#0797c9] disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <Printer size={19} weight="bold" />
+      {isPrinting ? "A preparar impressão..." : "Imprimir comprovativo"}
+    </button>
+  )}
+
+  {isPaid && (
+    <button
+      type="button"
+      onClick={handleDownloadPdf}
+      title="Baixar comprovativo PDF"
+      aria-label="Baixar comprovativo PDF"
+      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-cyan-300/25 bg-[#10445f] text-cyan-200 transition hover:border-cyan-300/50 hover:bg-[#155674] hover:text-white"
+    >
+      <DownloadSimple size={21} weight="bold" />
+    </button>
+  )}
+
+</div> 
                 <button
                   type="button"
                   onClick={() => navigate(-1)}

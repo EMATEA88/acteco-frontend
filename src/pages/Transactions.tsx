@@ -107,7 +107,13 @@ const TYPE_META: Record<string, {
   WALLET_DEPOSIT: { label: 'Depósito', icon: Wallet, color: 'text-cyan-300', sign: '+', category: 'IN' },
   REFUND: { label: 'Reembolso', icon: ArrowDownLeft, color: 'text-cyan-300', sign: '+', category: 'IN' },
   COMMISSION: { label: 'Comissão', icon: Coins, color: 'text-cyan-300', sign: '+', category: 'IN' },
-  GIFT: { label: 'Presente', icon: Gift, color: 'text-rose-400', sign: '-', category: 'OUT' },
+  GIFT: {
+  label: 'Presente',
+  icon: Gift,
+  color: 'text-emerald-400',
+  sign: '+',
+  category: 'IN'
+},
   INVESTMENT_DEBIT: { label: 'Investimento', icon: ArrowUpRight, color: 'text-rose-400', sign: '-', category: 'OUT' },
   INVESTMENT_CREDIT: { label: 'Lucro', icon: ArrowDownLeft, color: 'text-cyan-300', sign: '+', category: 'IN' },
   TASK_REWARD: { label: 'Tarefa', icon: Coins, color: 'text-cyan-300', sign: '+', category: 'IN' },
@@ -774,12 +780,9 @@ export default function Transactions() {
                                 })}
                               </span>
                               {operatorKey && (
-                                <>
-                                  <span className="h-1 w-1 rounded-full bg-cyan-400/40" />
-                                  <span className="truncate font-semibold uppercase tracking-wide">
-                                    {operatorKey === 'DSTV' ? 'DStv' : operatorKey.replace(/_/g, ' ')}
-                                  </span>
-                                </>
+                                <span className="truncate font-semibold uppercase tracking-wide">
+                                  {operatorKey === 'DSTV' ? 'DStv' : operatorKey.replace(/_/g, ' ')}
+                                </span>
                               )}
                             </div>
                             {isServicePurchase && (

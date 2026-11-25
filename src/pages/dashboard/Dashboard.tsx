@@ -16,15 +16,11 @@ import {
 
 import toast from "react-hot-toast";
 
-
-
 // =====================================================
 
 // BRANDING DAS OPERADORAS / SERVIÇOS
 
 // =====================================================
-
-
 
 const providerBranding: Record<string, { logo: string }> = {
 
@@ -35,8 +31,6 @@ const providerBranding: Record<string, { logo: string }> = {
   AFRICELL: { logo: "AFRICELL.PNG" },
 
   NETONE: { logo: "NETONE.PNG" },
-
-
 
   DSTV: { logo: "DSTV.PNG" },
 
@@ -50,8 +44,6 @@ const providerBranding: Record<string, { logo: string }> = {
 
   ZAP2: { logo: "ZAP2.PNG" },
 
-
-
   ENDE: { logo: "ENDE.PNG" },
 
   EPAL: { logo: "EPAL.PNG" },
@@ -63,8 +55,6 @@ const providerBranding: Record<string, { logo: string }> = {
   "5 LINHAS": { logo: "CINCO.PNG" },
 
   CINCO: { logo: "CINCO.PNG" },
-
-
 
   INT_VCH2: { logo: "AMAZON.PNG" },
 
@@ -89,8 +79,6 @@ const providerBranding: Record<string, { logo: string }> = {
   BOLT: { logo: "BOLT.PNG" },
 
   FLIXBUS: { logo: "FLIXBUS.PNG" },
-
-
 
   PREMIERBET: { logo: "Premiebet.png" },
 
@@ -125,15 +113,25 @@ const providerBranding: Record<string, { logo: string }> = {
 };
 
 // Nomes de pacotes e produtos DSTV reconhecidos no catálogo atual.
+
 // A identificação afeta apenas o logótipo apresentado; não altera os dados da transação.
+
 const dstvPlanNames = [
+
   "FACIL 7D", "INICIAL 7D", "SELECT 7D", "DESPORTO 7D",
+
   "FACIL", "INICIAL", "SELECT", "DESPORTO", "GRANDE MAIS",
+
   "ULTRA", "PREMIUM", "MEGA", "CHINA", "FRENCH TCH",
+
   "FRENCH", "FRENCH PLUS", "INDIA", "BUE INDIA",
+
   "PREMIUM INDIA", "FRENCH CIS BUE", "FRENCH CIS PREMIUM",
+
   "PREMIUM BUE INDIA", "FRENCH CIS PREMIUM BUE",
+
   "BOX OFFICE", "NORMAL", "EXTRAVIEW", "HD PVR"
+
 ];
 
 const rechargeImages = import.meta.glob<string>(
@@ -150,11 +148,7 @@ const rechargeImages = import.meta.glob<string>(
 
 );
 
-
-
 type DashboardTransaction = Transaction;
-
-
 
 export default function Dashboard() {
 
@@ -170,15 +164,11 @@ export default function Dashboard() {
 
   const [dynamicOperator, setDynamicOperator] = useState<string>("Sem dados");
 
-
-
   useEffect(() => {
 
     loadStats();
 
   }, []);
-
-
 
   const normalizeBrandKey = (value: string = "") =>
 
@@ -190,13 +180,11 @@ export default function Dashboard() {
 
       .replace(/[\u0300-\u036f]/g, "")
 
-      .replace(/[+_-]+/g, " ")
+      .replace(/[+\_-]+/g, " ")
 
       .replace(/\s+/g, " ")
 
       .trim();
-
-
 
   const getOperatorName = (tx: DashboardTransaction) => {
 
@@ -208,13 +196,9 @@ export default function Dashboard() {
 
       null;
 
-
-
     if (directProvider) {
 
       const normalizedProvider = normalizeBrandKey(directProvider);
-
-
 
       const directMap: Record<string, string> = {
 
@@ -306,15 +290,11 @@ export default function Dashboard() {
 
       };
 
-
-
       if (directMap[normalizedProvider]) {
 
         return directMap[normalizedProvider];
 
       }
-
-
 
       const brandingMatch = Object.keys(providerBranding).find(key => {
 
@@ -332,8 +312,6 @@ export default function Dashboard() {
 
       });
 
-
-
       if (brandingMatch) {
 
         return brandingMatch;
@@ -341,8 +319,6 @@ export default function Dashboard() {
       }
 
     }
-
-
 
     const sources = [
 
@@ -362,8 +338,6 @@ export default function Dashboard() {
 
     ];
 
-
-
     const rawName = sources
 
       .filter(Boolean)
@@ -376,13 +350,11 @@ export default function Dashboard() {
 
       .replace(/[\u0300-\u036f]/g, "")
 
-      .replace(/[+_-]+/g, " ")
+      .replace(/[+\_-]+/g, " ")
 
       .replace(/\s+/g, " ")
 
       .trim();
-
-
 
     if (rawName.includes("UNITEL") || rawName.includes("BAZZA")) return "UNITEL";
 
@@ -393,11 +365,17 @@ export default function Dashboard() {
     if (rawName.includes("NETONE")) return "NETONE";
 
     if (
+
       rawName.includes("DSTV") ||
+
       rawName.includes("FAMILIA") ||
+
       dstvPlanNames.some((planName) => rawName.includes(planName))
+
     ) {
+
       return "DSTV";
+
     }
 
     if (rawName.includes("ZAP FIBRA")) return "ZAP FIBRA";
@@ -450,25 +428,17 @@ export default function Dashboard() {
 
     if (rawName.includes("FLIXBUS")) return "FLIXBUS";
 
-
-
     return directProvider ?? null;
 
   };
-
-
 
   const getOperatorLogo = (operatorKey: string | null) => {
 
     if (!operatorKey) return null;
 
-
-
     const normalizedOperator = normalizeBrandKey(operatorKey);
 
     let brand = providerBranding[operatorKey.toUpperCase().trim()];
-
-
 
     if (!brand) {
 
@@ -488,8 +458,6 @@ export default function Dashboard() {
 
       });
 
-
-
       if (matchingKey) {
 
         brand = providerBranding[matchingKey];
@@ -498,15 +466,9 @@ export default function Dashboard() {
 
     }
 
-
-
     if (!brand?.logo) return null;
 
-
-
     const targetFileName = brand.logo.toLowerCase().trim();
-
-
 
     for (const path in rechargeImages) {
 
@@ -518,11 +480,7 @@ export default function Dashboard() {
 
     }
 
-
-
     const targetWithoutExtension = targetFileName.replace(/\.[^/.]+$/, "");
-
-
 
     for (const path in rechargeImages) {
 
@@ -536,8 +494,6 @@ export default function Dashboard() {
 
         .replace(/\.[^/.]+$/, "");
 
-
-
       if (fileName === targetWithoutExtension) {
 
         return rechargeImages[path];
@@ -546,13 +502,9 @@ export default function Dashboard() {
 
     }
 
-
-
     return null;
 
   };
-
-
 
   /**
 
@@ -592,8 +544,6 @@ export default function Dashboard() {
 
     const description = String(tx.description || "").toLowerCase().trim();
 
-
-
     return (
 
       type === "SERVICE_DEBIT" &&
@@ -605,8 +555,6 @@ export default function Dashboard() {
     );
 
   };
-
-
 
   /**
 
@@ -620,8 +568,6 @@ export default function Dashboard() {
 
     const successfulTransactions = txs.filter(isSuccessfulSale);
 
-
-
     if (successfulTransactions.length === 0) {
 
       setDynamicOperator("Sem dados");
@@ -630,11 +576,7 @@ export default function Dashboard() {
 
     }
 
-
-
     const counts: Record<string, number> = {};
-
-
 
     for (const tx of successfulTransactions) {
 
@@ -648,8 +590,6 @@ export default function Dashboard() {
 
     }
 
-
-
     const entries = Object.entries(counts);
 
     if (entries.length === 0) {
@@ -660,15 +600,11 @@ export default function Dashboard() {
 
     }
 
-
-
     entries.sort((a, b) => b[1] - a[1]);
 
     setDynamicOperator(entries[0][0]);
 
   };
-
-
 
   async function loadStats() {
 
@@ -681,8 +617,6 @@ export default function Dashboard() {
         TransactionService.paginate(1, 100)
 
       ]);
-
-
 
       /**
 
@@ -708,13 +642,9 @@ export default function Dashboard() {
 
       ];
 
-
-
       let currentPage = firstPage.pagination.page;
 
       let hasNextPage = firstPage.pagination.hasNextPage;
-
-
 
       while (hasNextPage) {
 
@@ -726,19 +656,13 @@ export default function Dashboard() {
 
         );
 
-
-
         allTransactions.push(...nextPage.transactions);
-
-
 
         currentPage = nextPage.pagination.page;
 
         hasNextPage = nextPage.pagination.hasNextPage;
 
       }
-
-
 
       /**
 
@@ -756,27 +680,17 @@ export default function Dashboard() {
 
       );
 
-
-
       setSuccessfulSales(completedSales.length);
 
-
-
       setStats(statsData);
-
-
 
       // Mantém apenas as 5 transações mais recentes na lista visual.
 
       setTransactions(allTransactions.slice(0, 5));
 
-
-
       // O serviço mais vendido também usa somente vendas concluídas.
 
       calculateMostSoldService(allTransactions);
-
-
 
     } catch (error) {
 
@@ -792,15 +706,11 @@ export default function Dashboard() {
 
   }
 
-
-
   const openTransaction = (id: number) => {
 
     navigate(`/transactions/${id}`);
 
   };
-
-
 
   const cards = [
 
@@ -847,20 +757,33 @@ export default function Dashboard() {
     },
 
     {
+
       title: "Requisições",
+
       value: loading ? null : String(stats?.totalRequests || 0),
+
       valueColor: "text-white"
+
     },
 
     {
+
       title: "Mais Vendido",
+
       value: loading ? null : dynamicOperator,
+
       valueColor: "text-cyan-300"
+
+    },
+    {
+      title: "Última Operação",
+      value: loading
+        ? null
+        : (transactions[0]?.description || "Sem movimentos"),
+      valueColor: "text-emerald-300"
     }
 
   ];
-
-
 
   return (
 
@@ -874,7 +797,7 @@ export default function Dashboard() {
 
         <section className="px-4 sm:px-6 pt-5">
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-px overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.07]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-px overflow-hidden rounded-2xl border border-cyan-500/15 bg-cyan-500/10">
 
             {cards.map((item) => (
 
@@ -882,7 +805,7 @@ export default function Dashboard() {
 
                 key={item.title}
 
-                className="min-h-[104px] bg-[#0d3040] px-4 py-4 sm:px-5 sm:py-5 flex flex-col justify-between"
+                className="min-h-[104px] bg-[#0e364a] px-4 py-4 sm:px-5 sm:py-5 flex flex-col justify-between transition-colors hover:bg-[#124158]"
 
               >
 
@@ -891,8 +814,6 @@ export default function Dashboard() {
                   {item.title}
 
                 </p>
-
-
 
                 {loading ? (
 
@@ -922,8 +843,6 @@ export default function Dashboard() {
 
         </section>
 
-
-
         {/* ÚLTIMAS TRANSAÇÕES */}
 
         <section className="px-4 sm:px-6 pt-5">
@@ -948,8 +867,6 @@ export default function Dashboard() {
 
               </div>
 
-
-
               <button
 
                 type="button"
@@ -965,8 +882,6 @@ export default function Dashboard() {
               </button>
 
             </div>
-
-
 
             {loading ? (
 
@@ -1026,27 +941,19 @@ export default function Dashboard() {
 
                   const typeUpper = (tx.type || "").toUpperCase();
 
-
+                  const isGift = typeUpper === "GIFT";
 
                   const isOut =
-
-                    descUpper.includes("COMPRA") ||
-
-                    typeUpper.includes("SPENT") ||
-
-                    typeUpper.includes("OUT") ||
-
-                    typeUpper.includes("WITHDRAW") ||
-
-                    typeUpper.includes("PAYMENT") ||
-
-                    typeUpper.includes("DEBIT");
-
-
+                    !isGift && (
+                      descUpper.includes("COMPRA") ||
+                      typeUpper.includes("SPENT") ||
+                      typeUpper.includes("OUT") ||
+                      typeUpper.includes("WITHDRAW") ||
+                      typeUpper.includes("PAYMENT") ||
+                      typeUpper.includes("DEBIT")
+                    );
 
                   const operatorKey = getOperatorName(tx);
-
-
 
                   /**
 
@@ -1066,10 +973,9 @@ export default function Dashboard() {
 
                     String(tx.description || "").toLowerCase();
 
-
-
                   const isEmateaOperation =
 
+                    isGift ||
                     typeUpper === "DEPOSIT" ||
 
                     typeUpper.includes("DEPOSIT") ||
@@ -1098,15 +1004,11 @@ export default function Dashboard() {
 
                     descriptionLower.includes("deposito");
 
-
-
                   const logoSrc = isEmateaOperation
 
                     ? "/logo.png"
 
                     : getOperatorLogo(operatorKey);
-
-
 
                   return (
 
@@ -1124,7 +1026,13 @@ export default function Dashboard() {
 
                       <div className="flex items-center gap-3 min-w-0">
 
-                        <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden border border-white/[0.08] bg-[#0a2533] flex items-center justify-center">
+                        <div
+                          className={`h-10 w-10 shrink-0 overflow-hidden flex items-center justify-center ${
+                            isGift
+                              ? "rounded-full border border-cyan-400/20 bg-transparent"
+                              : "rounded-lg border border-white/[0.08] bg-[#0a2533]"
+                          }`}
+                        >
 
                           {logoSrc ? (
 
@@ -1134,7 +1042,7 @@ export default function Dashboard() {
 
                               alt={isEmateaOperation ? "EMATEA" : (operatorKey ?? "Operadora")}
 
-                              className="w-full h-full object-cover"
+                              className={`w-full h-full ${isGift ? "rounded-full object-contain" : "object-cover"}`}
 
                             />
 
@@ -1153,8 +1061,6 @@ export default function Dashboard() {
                           )}
 
                         </div>
-
-
 
                         <div className="min-w-0">
 
@@ -1184,14 +1090,14 @@ export default function Dashboard() {
 
                       </div>
 
-
-
                       <p
 
                         className={`shrink-0 text-xs sm:text-sm font-semibold ${
-
-                          isOut ? "text-rose-400" : "text-cyan-300"
-
+                          isGift
+                            ? "text-emerald-400"
+                            : isOut
+                              ? "text-rose-400"
+                              : "text-cyan-300"
                         }`}
 
                       >
@@ -1221,8 +1127,6 @@ export default function Dashboard() {
           </div>
 
         </section>
-
-
 
         <div className="h-8" />
 
