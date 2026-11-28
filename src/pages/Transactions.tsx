@@ -19,7 +19,6 @@ import {
   MagnifyingGlass,
   X,
   Check,
-  CalendarBlank,
   ListMagnifyingGlass,
 } from '@phosphor-icons/react'
 
@@ -151,6 +150,50 @@ const DSTV_PLAN_PATTERNS = [
   /\bEXTRAVIEW\b/,
   /\bHD\s*[- ]?\s*PVR\b/,
 ]
+
+const getServicePlanName = (
+  tx: ExtendedTransaction,
+  operatorKey: string | null,
+): string => {
+  const candidates = [
+    tx.metadata?.planName,
+    tx.metadata?.plan,
+    tx.description,
+    tx.metadata?.serviceName,
+  ]
+
+  const rawName = candidates.find(value =>
+    typeof value === 'string' && value.trim().length > 0,
+  )
+
+  if (!rawName) return 'SERVIÇO'
+
+  let planName = String(rawName)
+    .trim()
+    .replace(/^COMPRA\s+DE\s+[^:]+:\s*/i, '')
+    .replace(/^COMPRA\s+DE\s+/i, '')
+    .trim()
+    .toLocaleUpperCase('pt-AO')
+
+  const operator = normalizeBrandKey(operatorKey ?? '')
+
+  if (operator === 'UNITEL') {
+    planName = planName.replace(/^UNITEL\s*:?\s*/i, '')
+    if (/^PLANO\s+/i.test(planName)) return `UNITEL ${planName}`
+    return `UNITEL PLANO ${planName}`
+  }
+
+  if (operator === 'ZAP' || operator.startsWith('ZAP ')) {
+    planName = planName.replace(/^ZAP\s*:?\s*/i, '')
+    return `ZAP: ${planName}`
+  }
+
+  if (operator && !planName.startsWith(operator)) {
+    return `${operator} ${planName}`
+  }
+
+  return planName
+}
 
 export default function Transactions() {
   const navigate = useNavigate()
@@ -284,12 +327,8 @@ export default function Transactions() {
       directProvider,
     ]
 
-    const combinedBrandText = normalizeBrandKey(sources.filter(Boolean).join(' '))
-
-    // Identificadores explícitos do fornecedor têm prioridade.
-    if (combinedBrandText.includes('KWANZABET')) return 'KWANZABET'
-    if (combinedBrandText.includes('DSTV')) return 'DSTV'
-
+    // O fornecedor explícito é a fonte mais fiável. Não inferir DStv
+    // a partir do nome do plano antes de verificar o provider real.
     if (directProvider) {
       const normalizedProvider = normalizeBrandKey(directProvider)
       const directMap: Record<string, string> = {
@@ -351,6 +390,15 @@ export default function Transactions() {
 
     const rawName = normalizeBrandKey(sources.filter(Boolean).join(' '))
 
+    // ZAP deve prevalecer sobre heurísticas de pacotes DStv quando o nome
+    // comercial/descrição identifica explicitamente a operadora ZAP.
+    if (rawName.includes('ZAP FIBRA')) return 'ZAP FIBRA'
+    if (rawName.includes('ZAP SAT')) return 'ZAP_SAT'
+    if (rawName.includes('ZAP MEDIA')) return 'ZAP_MEDIA'
+    if (rawName.includes('ZAP')) return 'ZAP'
+    if (rawName.includes('KWANZABET')) return 'KWANZABET'
+    if (rawName.includes('DSTV')) return 'DSTV'
+
     if (rawName.includes('UNITEL') || rawName.includes('BAZZA')) return 'UNITEL'
     if (rawName.includes('MOVICEL')) return 'MOVICEL'
     if (rawName.includes('AFRICELL')) return 'AFRICELL'
@@ -388,10 +436,6 @@ export default function Transactions() {
       return 'DSTV'
     }
 
-    if (rawName.includes('ZAP FIBRA')) return 'ZAP FIBRA'
-    if (rawName.includes('ZAP SAT')) return 'ZAP_SAT'
-    if (rawName.includes('ZAP MEDIA')) return 'ZAP_MEDIA'
-    if (rawName.includes('ZAP')) return 'ZAP'
     if (rawName.includes('ENDE')) return 'ENDE'
     if (rawName.includes('EPAL')) return 'EPAL'
     if (rawName.includes('STAS')) return 'STAS'
@@ -522,7 +566,7 @@ export default function Transactions() {
 
   const grouped = useMemo(() => filtered.reduce((acc, tx) => {
     const date = new Date(tx.createdAt).toLocaleDateString('pt-AO', {
-      day: '2-digit', month: 'short',
+      day: '2-digit', month: '2-digit', year: 'numeric',
     })
     if (!acc[date]) acc[date] = []
     acc[date].push(tx)
@@ -539,19 +583,48 @@ export default function Transactions() {
 
   const getStatusMeta = (status: string) => {
     const normalized = String(status || '').toUpperCase()
-    if (normalized === 'COMPLETED' || normalized === 'APPROVED' || normalized === 'SUCCESS') {
-      return { label: 'Concluído', classes: 'text-emerald-300 bg-emerald-500/10 border-emerald-400/20' }
+
+    if (
+      normalized === 'PAID' ||
+      normalized === 'COMPLETED' ||
+      normalized === 'APPROVED' ||
+      normalized === 'SUCCESS'
+    ) {
+      return {
+        label: 'SUCCESS',
+        classes: 'text-emerald-400 bg-emerald-500/10 border-emerald-400/20',
+      }
     }
+
     if (normalized === 'PENDING' || normalized === 'IN_PROGRESS') {
-      return { label: 'Em processamento', classes: 'text-amber-300 bg-amber-500/10 border-amber-400/20' }
+      return {
+        label: 'Em processamento',
+        classes: 'text-amber-300 bg-amber-500/10 border-amber-400/20',
+      }
     }
+
     if (normalized === 'PROVIDER_TIMEOUT') {
-      return { label: 'Em verificação', classes: 'text-orange-300 bg-orange-500/10 border-orange-400/20' }
+      return {
+        label: 'Em verificação',
+        classes: 'text-orange-300 bg-orange-500/10 border-orange-400/20',
+      }
     }
-    if (normalized === 'REJECTED' || normalized === 'FAILED' || normalized === 'CANCELLED') {
-      return { label: 'Não concluído', classes: 'text-rose-300 bg-rose-500/10 border-rose-400/20' }
+
+    if (
+      normalized === 'REJECTED' ||
+      normalized === 'FAILED' ||
+      normalized === 'CANCELLED'
+    ) {
+      return {
+        label: 'Não concluído',
+        classes: 'text-rose-300 bg-rose-500/10 border-rose-400/20',
+      }
     }
-    return { label: normalized || 'Registado', classes: 'text-slate-300 bg-slate-500/10 border-slate-400/20' }
+
+    return {
+      label: normalized || 'Registado',
+      classes: 'text-slate-300 bg-slate-500/10 border-slate-400/20',
+    }
   }
 
   const criteriaPlaceholder =
@@ -679,157 +752,177 @@ export default function Transactions() {
             </div>
           ) : (
             Object.entries(grouped).map(([date, transactions]) => (
-              <div key={date} className="space-y-2.5">
-                <div className="flex items-center gap-3 px-1">
-                  <CalendarBlank size={14} weight="duotone" className="text-cyan-400/70" />
-                  <h3 className="text-[10px] font-black uppercase tracking-[0.18em] text-cyan-200/65">
+              <div
+                key={date}
+                className="overflow-hidden rounded-2xl border border-cyan-500/15 bg-[#0e364a]/75 shadow-lg shadow-black/10"
+              >
+                <div className="border-b border-cyan-500/10 px-4 pb-3 pt-3.5">
+                  <h3 className="text-[12px] font-extrabold uppercase tracking-wide text-cyan-100">
                     {date}
                   </h3>
-                  <div className="h-px flex-1 bg-cyan-500/10" />
-                  <span className="text-[10px] font-semibold tabular-nums text-cyan-100/35">
-                    {transactions.length}
-                  </span>
                 </div>
 
-                <div className="overflow-hidden rounded-2xl border border-cyan-500/15 bg-[#0e364a]/75 shadow-lg shadow-black/10">
-                  {transactions.map((tx, index) => {
-                    const meta = TYPE_META[tx.type] || {
-                      label: tx.type,
-                      icon: Clock,
-                      color: 'text-cyan-300/70',
-                      sign: '',
-                      category: 'OUT' as const,
-                    }
-                    const Icon = meta.icon
-                    const isOut = meta.category === 'OUT'
-                    const purchaseStatus = String(tx.status || '').toUpperCase()
-                    const operatorKey = getOperatorName(tx)
-                    const typeUpper = String(tx.type || '').toUpperCase()
-                    const descriptionLower = String(tx.description || '').toLowerCase()
+                {transactions.map((tx, index) => {
+                  const meta = TYPE_META[tx.type] || {
+                    label: tx.type,
+                    icon: Clock,
+                    color: 'text-cyan-300/70',
+                    sign: '',
+                    category: 'OUT' as const,
+                  }
+                  const Icon = meta.icon
+                  const isOut = meta.category === 'OUT'
+                  const purchaseStatus = String(tx.status || '').toUpperCase()
+                  const operatorKey = getOperatorName(tx)
+                  const typeUpper = String(tx.type || '').toUpperCase()
+                  const descriptionLower = String(tx.description || '').toLowerCase()
+                  const isServicePurchase =
+                    typeUpper === 'SERVICE_PURCHASE' ||
+                    (
+                      typeUpper === 'SERVICE_DEBIT' &&
+                      (
+                        /^\s*compra\s+de\s+/i.test(String(tx.description ?? '')) ||
+                        String(tx.metadata?.source ?? '').toUpperCase() === 'SERVICE_REQUEST' ||
+                        Boolean(
+                          tx.metadata?.planName ||
+                          tx.metadata?.serviceGroupName ||
+                          tx.metadata?.providerName
+                        )
+                      )
+                    )
 
-                    // Operações próprias da EMATEA mantêm o logótipo institucional.
-                    const isEmateaOperation =
-                      typeUpper === 'GIFT' ||
-                      typeUpper.includes('DEPOSIT') ||
-                      typeUpper.includes('WITHDRAW') ||
-                      typeUpper === 'FEE' ||
-                      typeUpper === 'CHARGE' ||
-                      typeUpper === 'SERVICE_FEE' ||
-                      (typeUpper === 'SERVICE_DEBIT' && descriptionLower.includes('taxa')) ||
-                      descriptionLower.includes('wallet deposit') ||
-                      descriptionLower.includes('depósito de carteira')
+                  const isEmateaOperation =
+                    typeUpper === 'GIFT' ||
+                    typeUpper.includes('DEPOSIT') ||
+                    typeUpper.includes('WITHDRAW') ||
+                    typeUpper === 'FEE' ||
+                    typeUpper === 'CHARGE' ||
+                    typeUpper === 'SERVICE_FEE' ||
+                    (typeUpper === 'SERVICE_DEBIT' && descriptionLower.includes('taxa')) ||
+                    descriptionLower.includes('wallet deposit') ||
+                    descriptionLower.includes('depósito de carteira')
 
-                    const logoSrc = isEmateaOperation
-                      ? emateaLogo
-                      : getOperatorLogo(operatorKey)
+                  const logoSrc = isEmateaOperation
+                    ? emateaLogo
+                    : getOperatorLogo(operatorKey)
+                  const statusMeta = getStatusMeta(purchaseStatus)
+                  const dateTime = new Date(tx.createdAt)
+                  const planName = isServicePurchase
+                    ? getServicePlanName(tx, operatorKey)
+                    : null
 
-                    const statusMeta = getStatusMeta(purchaseStatus)
-                    const dateTime = new Date(tx.createdAt)
-                    const isServicePurchase = typeUpper === 'SERVICE_PURCHASE'
+                  return (
+                    <button
+                      key={`${tx.type}-${tx.id}`}
+                      type="button"
+                      onClick={() => {
+                        const serviceRequestId = Number(
+                          tx.metadata?.serviceRequestId ??
+                          tx.metadata?.service_request_id ??
+                          tx.metadata?.serviceRequest?.id,
+                        )
 
-                    return (
-                      <button
-                        key={`${tx.type}-${tx.id}`}
-                        type="button"
-                        onClick={() => {
-                          if (isServicePurchase) {
-                            navigate(`/transactions/service/${tx.id}`)
-                            return
-                          }
-                          navigate(`/transactions/${tx.id}`)
-                        }}
-                        className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-[#124158]/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 ${
-                          index !== transactions.length - 1 ? 'border-b border-cyan-500/10' : ''
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div
-  className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden border ${
-    typeUpper === 'GIFT'
-      ? 'rounded-full border-cyan-400/20 bg-transparent p-0'
-      : logoSrc
-        ? 'rounded-2xl border-white/10 bg-white p-1.5'
-        : isOut
-          ? 'rounded-2xl border-rose-400/20 bg-rose-500/10 text-rose-300'
-          : 'rounded-2xl border-cyan-400/20 bg-cyan-500/10 text-cyan-300'
-  }`}
->
-  {logoSrc ? (
-    <img
-  src={logoSrc}
-  alt="EMATEA"
-  className={`h-full w-full object-cover ${
-    typeUpper === 'GIFT' ? 'rounded-full' : ''
-  }`}
-  loading="lazy"
-/>
-  ) : (
-    <Icon size={21} weight="duotone" />
-  )}
-</div>
+                        const isPendingServiceRequest =
+                          String(tx.metadata?.source ?? '').toUpperCase() === 'SERVICE_REQUEST'
 
-                          <div className="min-w-0">
-                            <p className="truncate text-[13px] font-bold tracking-tight text-white">
-                              {tx.description?.trim() || meta.label}
-                            </p>
-                            <div className="mt-1 flex items-center gap-2 text-[10px] text-cyan-100/50">
-                              <span className="font-mono">
-                                {dateTime.toLocaleTimeString('pt-AO', {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </span>
-                              {operatorKey && (
-                                <span className="truncate font-semibold uppercase tracking-wide">
-                                  {operatorKey === 'DSTV' ? 'DStv' : operatorKey.replace(/_/g, ' ')}
-                                </span>
-                              )}
-                            </div>
-                            {isServicePurchase && (
-                              <span className={`mt-1.5 inline-flex rounded-md border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${statusMeta.classes}`}>
-                                {statusMeta.label}
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                        if (isPendingServiceRequest && Number.isInteger(serviceRequestId) && serviceRequestId > 0) {
+                          navigate(`/transactions/service/${serviceRequestId}`)
+                          return
+                        }
 
-                        <div className="shrink-0 text-right">
-                          <p className={`whitespace-nowrap font-mono text-[12px] font-black tabular-nums ${meta.color}`}>
-                            {meta.sign}{formatCurrency(Number(tx.amount), tx.currency)}
-                          </p>
-                          {!isServicePurchase ? (
-                            <span className="mt-1 inline-block rounded-md border border-cyan-500/15 bg-[#082b3b] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-cyan-200/55">
-                              {tx.currency}
+                        // O ID de Transaction não é o ID de ServiceRequest.
+                        // Sem um serviceRequestId explícito, abrir o detalhe normal.
+                        navigate(`/transactions/${tx.id}`)
+                      }}
+                      className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-[#124158]/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 ${
+                        index !== transactions.length - 1 ? 'border-b border-cyan-500/10' : ''
+                      }`}
+                    >
+                      <div className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden border ${
+                        typeUpper === 'GIFT'
+                          ? 'rounded-full border-cyan-400/20 bg-transparent p-0'
+                          : logoSrc
+                            ? 'rounded-2xl border-white/10 bg-white p-1.5'
+                            : isOut
+                              ? 'rounded-2xl border-rose-400/20 bg-rose-500/10 text-rose-300'
+                              : 'rounded-2xl border-cyan-400/20 bg-cyan-500/10 text-cyan-300'
+                      }`}>
+                        {logoSrc ? (
+                          <img
+                            src={logoSrc}
+                            alt={isEmateaOperation ? 'EMATEA' : operatorKey ?? 'Operadora'}
+                            className={`h-full w-full object-contain ${typeUpper === 'GIFT' ? 'rounded-full' : ''}`}
+                            loading="lazy"
+                          />
+                        ) : (
+                          <Icon size={21} weight="duotone" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className={`${isServicePurchase ? 'whitespace-normal line-clamp-2' : 'truncate'} text-[13px] font-extrabold leading-snug tracking-wide text-white`}>
+                          {isServicePurchase ? planName : tx.description?.trim() || meta.label}
+                        </p>
+
+                        <div className="mt-1 flex min-w-0 items-center gap-2 text-[10px] text-cyan-100/55">
+                          {!isServicePurchase && (
+                            <span className="shrink-0 font-mono">
+                              {dateTime.toLocaleTimeString('pt-AO', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
                             </span>
-                          ) : (
-                            <span className="mt-1 inline-block text-[9px] font-semibold text-cyan-100/35">
-                              {meta.label}
+                          )}
+                          {operatorKey && (
+                            <span className="truncate font-semibold uppercase tracking-wide">
+                              {operatorKey === 'DSTV' ? 'DStv' : operatorKey.replace(/_/g, ' ')}
                             </span>
                           )}
                         </div>
-                      </button>
-                    )
-                  })}
-                </div>
+
+                        {isServicePurchase ? (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            <span className="text-[12px] font-extrabold tabular-nums text-cyan-300">
+                              {formatCurrency(Number(tx.amount), tx.currency)}
+                            </span>
+                            <span className={`inline-flex rounded-md border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${statusMeta.classes}`}>
+                              {statusMeta.label}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className={`mt-1.5 inline-block text-[12px] font-black tabular-nums ${meta.color}`}>
+                            {meta.sign}{formatCurrency(Number(tx.amount), tx.currency)}
+                          </span>
+                        )}
+                      </div>
+
+                      {!isServicePurchase && (
+                        <span className="shrink-0 rounded-md border border-cyan-500/15 bg-[#082b3b] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-cyan-200/55">
+                          {tx.currency}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
               </div>
             ))
           )}
         </section>
 
         {pagination?.hasNextPage && (
-          <div className="flex justify-center pt-1">
+          <div className="flex justify-end pt-1">
             <button
               type="button"
               onClick={() => { void loadMoreTransactions() }}
               disabled={loadingMore}
-              className="inline-flex min-h-12 min-w-56 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#147f98] via-[#13aeb8] to-[#20c8c2] px-6 py-3 text-sm font-extrabold tracking-wide text-white shadow-[0_10px_24px_rgba(19,174,184,0.20)] transition duration-200 hover:-translate-y-0.5 hover:brightness-110 hover:shadow-[0_14px_30px_rgba(19,174,184,0.28)] active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-white/15 bg-transparent px-4 py-2 text-sm font-semibold text-slate-300 transition hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loadingMore ? (
                 <>
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/35 border-t-white" />
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-400/35 border-t-slate-300" />
                   A carregar...
                 </>
-              ) : 'Carregar mais transações'}
+              ) : 'Seguinte'}
             </button>
           </div>
         )}
