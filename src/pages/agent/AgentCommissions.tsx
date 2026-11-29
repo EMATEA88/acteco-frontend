@@ -62,6 +62,11 @@ export default function AgentCommissions() {
   const [error, setError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [showRedeemModal, setShowRedeemModal] = useState(false);
+  const [redeemAmount, setRedeemAmount] = useState("");
+  const [redeeming, setRedeeming] = useState(false);
+  const [redeemError, setRedeemError] = useState<string | null>(null);
+  const [redeemSuccess, setRedeemSuccess] = useState<string | null>(null);
 
   const load = useCallback(async (manual = false) => {
     try {
@@ -95,6 +100,45 @@ export default function AgentCommissions() {
 
     return () => window.clearInterval(interval);
   }, [load]);
+
+  const availableCommission = Number(summary?.availableCommission ?? 0);
+
+  const handleRedeem = async () => {
+    const amount = Number(redeemAmount);
+
+    setRedeemError(null);
+    setRedeemSuccess(null);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setRedeemError("Introduza um valor válido.");
+      return;
+    }
+
+    if (Math.round(amount * 100) > Math.round(availableCommission * 100)) {
+      setRedeemError("O valor excede a comissão disponível.");
+      return;
+    }
+
+    try {
+      setRedeeming(true);
+
+      await AgentService.redeemCommissions({ amount });
+
+      setShowRedeemModal(false);
+      setRedeemAmount("");
+      setRedeemSuccess("Comissão transferida para a carteira principal.");
+
+      await load(true);
+    } catch (err: any) {
+      console.error("Erro ao resgatar comissão:", err);
+      setRedeemError(
+        err?.response?.data?.error ||
+          "Não foi possível realizar o resgate. Tente novamente."
+      );
+    } finally {
+      setRedeeming(false);
+    }
+  };
 
   const handleRefresh = () => void load(true);
 
@@ -156,6 +200,13 @@ export default function AgentCommissions() {
         </div>
       )}
 
+      {redeemSuccess && (
+        <div className="flex items-start gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-300 sm:p-4">
+          <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+          <span>{redeemSuccess}</span>
+        </div>
+      )}
+
       {/* RESUMO FINANCEIRO */}
       <section className="space-y-3">
         <div>
@@ -178,13 +229,28 @@ export default function AgentCommissions() {
             ))
           ) : (
             <>
-              <SummaryCard
-                title="Disponível"
-                value={summary?.availableCommission}
-                icon={<BadgeDollarSign size={21} />}
-                status="available"
-                detail="Comissão disponível"
-              />
+              <div className="min-w-0 space-y-3">
+                <SummaryCard
+                  title="Disponível"
+                  value={summary?.availableCommission}
+                  icon={<BadgeDollarSign size={21} />}
+                  status="available"
+                  detail="Comissão disponível para resgate"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRedeemAmount(String(availableCommission));
+                    setRedeemError(null);
+                    setShowRedeemModal(true);
+                  }}
+                  disabled={loading || availableCommission <= 0}
+                  className="w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-black transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Resgatar comissão
+                </button>
+              </div>
               <SummaryCard
                 title="Total acumulado"
                 value={summary?.totalCommission}
@@ -398,6 +464,82 @@ export default function AgentCommissions() {
           )}
         </div>
       </section>
+
+      {showRedeemModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="redeem-commission-title"
+            className="w-full max-w-md rounded-2xl border border-white/10 bg-[#161A1F] p-5 shadow-2xl"
+          >
+            <div className="mb-5">
+              <h2
+                id="redeem-commission-title"
+                className="text-lg font-black text-white"
+              >
+                Resgatar comissão
+              </h2>
+              <p className="mt-1 text-sm text-gray-400">
+                O valor será transferido para a sua carteira principal.
+              </p>
+            </div>
+
+            <div className="mb-4 rounded-xl border border-white/5 bg-[#0B0E11] p-4">
+              <p className="text-xs text-gray-500">Comissão disponível</p>
+              <p className="mt-1 text-xl font-black text-emerald-400">
+                {formatMoney(availableCommission)}
+              </p>
+            </div>
+
+            <label
+              htmlFor="redeem-commission-amount"
+              className="mb-2 block text-xs font-bold text-gray-400"
+            >
+              Valor a resgatar (Kz)
+            </label>
+            <input
+              id="redeem-commission-amount"
+              type="number"
+              min="0.01"
+              max={availableCommission}
+              step="0.01"
+              value={redeemAmount}
+              onChange={(event) => setRedeemAmount(event.target.value)}
+              disabled={redeeming}
+              className="w-full rounded-xl border border-white/10 bg-[#0B0E11] px-4 py-3 text-white outline-none focus:border-emerald-500 disabled:opacity-50"
+              placeholder="Introduza o valor"
+            />
+
+            {redeemError && (
+              <p className="mt-3 text-sm text-red-400">{redeemError}</p>
+            )}
+
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => void handleRedeem()}
+                disabled={redeeming || availableCommission <= 0}
+                className="w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-black transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {redeeming ? "A processar..." : "Confirmar resgate"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRedeemModal(false);
+                  setRedeemError(null);
+                }}
+                disabled={redeeming}
+                className="w-full rounded-xl border border-white/10 bg-[#0B0E11] px-4 py-3 text-sm font-semibold text-gray-300 transition hover:bg-white/5 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

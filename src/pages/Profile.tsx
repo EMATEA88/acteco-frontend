@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react'
 import { UserService } from '../services/user.service'
 import { KYCService } from '../services/kyc'
 import { formatCurrencyAOA } from "../utils/formatCurrency"
-import { AgentService } from '../services/agent.service'
 import { supportSettingsService } from '../services/supportSettings.service'
 
 import {
@@ -73,11 +72,6 @@ export default function Profile() {
     gcTime: 0,
   })
 
-  const { data: agentStats } = useQuery({
-    queryKey: ['agent-premium-statistics'],
-    queryFn: () => AgentService.getPremiumStatistics(),
-    enabled: user?.role?.toUpperCase() === 'AGENT',
-  })
 
   // CONTACTOS DINÂMICOS DE SUPORTE
   const { data: supportSettings, isLoading: supportLoading, isError: supportError } = useQuery({
@@ -238,17 +232,6 @@ export default function Profile() {
                   {formatCurrencyAOA(user?.balance ?? 0)}
                 </p>
 
-                {rawRole === "AGENT" && (
-                  <div className="mt-3">
-                    <p className="text-[8px] text-emerald-300/70 uppercase tracking-[0.16em] font-bold">
-                      Comissão Acumulada
-                    </p>
-
-                    <p className="text-xl font-bold tracking-tight text-emerald-300 mt-1">
-                      {formatCurrencyAOA(agentStats?.overview?.totalCommission ?? 0)}
-                    </p>
-                  </div>
-                )}
               </div>
 
               <div className="flex items-center gap-4">

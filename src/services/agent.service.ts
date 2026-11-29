@@ -171,6 +171,19 @@ export interface CommissionSummary {
 
 }
 
+export interface RedeemCommissionDTO {
+  amount: number;
+}
+
+export interface RedeemCommissionResponse {
+  success: boolean;
+  message: string;
+  amount: number;
+  commissionBalance: number;
+  walletBalance: number;
+  transactionId: number;
+}
+
 
 /* =====================================================
    SERVICE
@@ -431,6 +444,19 @@ export const AgentService = {
 
     return data;
 
+  },
+
+    /* ================= REDEEM COMMISSIONS ================= */
+
+  async redeemCommissions(
+    payload: RedeemCommissionDTO
+  ): Promise<RedeemCommissionResponse> {
+    const { data } = await api.post(
+      "/api/agent/commissions/redeem",
+      payload
+    );
+
+    return data;
   },
 
   async getPremiumStatistics() {
