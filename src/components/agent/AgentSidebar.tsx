@@ -11,6 +11,11 @@ import {
 
 import { NavLink } from "react-router-dom";
 
+type AgentSidebarProps = {
+  onClose: () => void;
+  role: string;
+};
+
 const menus = [
   {
     title: "Dashboard",
@@ -21,6 +26,7 @@ const menus = [
     title: "Sub-agentes",
     icon: Users,
     to: "/agent/sub-agents",
+    agentOnly: true,
   },
   {
     title: "Comissões",
@@ -46,25 +52,39 @@ const menus = [
 
 export default function AgentSidebar({
   onClose,
-}: {
-  onClose: () => void;
-}) {
+  role,
+}: AgentSidebarProps) {
+  const visibleMenus = menus.filter(
+    (item) => !(role === "SUB_AGENT" && item.agentOnly)
+  );
+
+  const panelTitle =
+    role === "SUB_AGENT"
+      ? "Painel do Subagente"
+      : role === "AGENT"
+        ? "Painel do Agente"
+        : "Painel de Operações";
+
+  const footerTitle =
+    role === "SUB_AGENT"
+      ? "Painel de Subagentes"
+      : role === "AGENT"
+        ? "Painel de Agentes"
+        : "Painel de Operações";
+
   return (
     <aside className="h-full flex flex-col bg-[#0a2533] text-[#e0f2fe] antialiased">
 
       {/* IDENTIDADE */}
-
       <div className="px-5 py-5 border-b border-cyan-500/10 flex items-center justify-between">
-
         <div className="flex items-center gap-3">
-
           <div className="w-11 h-11 rounded-full border border-cyan-500/25 overflow-hidden bg-[#0e364a] p-1 shadow-inner shrink-0">
             <img
               src="/logo.png"
               alt="Logo EMATEA"
               className="w-full h-full object-contain rounded-full"
-          />
-       </div>
+            />
+          </div>
 
           <div>
             <h1 className="text-sm font-bold text-white tracking-wide">
@@ -72,10 +92,9 @@ export default function AgentSidebar({
             </h1>
 
             <p className="text-[10px] text-cyan-400 font-semibold mt-0.5">
-              Painel do Agente
+              {panelTitle}
             </p>
           </div>
-
         </div>
 
         <button
@@ -86,18 +105,15 @@ export default function AgentSidebar({
         >
           <X size={19} />
         </button>
-
       </div>
 
       {/* NAVEGAÇÃO */}
-
       <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
-
         <p className="px-3 mb-3 text-[10px] font-semibold uppercase tracking-wider text-[#7897a7]">
           Menu principal
         </p>
 
-        {menus.map((item) => {
+        {visibleMenus.map((item) => {
           const Icon = item.icon;
 
           return (
@@ -143,17 +159,14 @@ export default function AgentSidebar({
             </NavLink>
           );
         })}
-
       </nav>
 
       {/* RODAPÉ */}
-
       <div className="px-5 py-4 border-t border-cyan-500/10">
         <p className="text-[10px] text-[#7897a7] text-center">
-          EMATEA · Painel de Agentes
+          EMATEA · {footerTitle}
         </p>
       </div>
-
     </aside>
   );
 }

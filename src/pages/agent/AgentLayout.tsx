@@ -1,13 +1,15 @@
-import { Outlet } from "react-router-dom";
 
+import { Outlet } from "react-router-dom";
 import { useState } from "react";
 
 import AgentDrawer from "../../components/agent/AgentDrawer";
 import AgentSidebar from "../../components/agent/AgentSidebar";
 import AgentMenuButton from "../../components/agent/AgentMenuButton";
+import { useAuth } from "../../contexts/AuthContext";
 
 export default function AgentLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const { user } = useAuth();
 
   return (
     <div className="min-h-screen bg-[#0B0E11] text-[#EAECEF] flex flex-col">
@@ -31,6 +33,7 @@ export default function AgentLayout() {
       >
         <AgentSidebar
           onClose={() => setMenuOpen(false)}
+          role={user?.role ?? ""}
         />
       </AgentDrawer>
     </div>

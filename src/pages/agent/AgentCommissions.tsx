@@ -175,7 +175,6 @@ export default function AgentCommissions() {
       <header className="flex min-w-0 flex-col gap-4 border-b border-white/5 pb-5 sm:flex-row sm:items-center sm:justify-between sm:pb-6">
         <div className="min-w-0">
           <p className="mb-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">
-            EMATEA · Área do Agente
           </p>
           <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
             Comissões

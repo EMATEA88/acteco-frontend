@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Wallet,
   BadgeDollarSign,
@@ -10,35 +11,37 @@ import {
   RefreshCw,
   Activity,
 } from "lucide-react";
+
 import { UserService } from "../../services/user.service";
 import { AgentService } from "../../services/agent.service";
+import { useAuth } from "../../contexts/AuthContext";
 
 interface DashboardData {
-  currentBalance?: number;
-  commissionBalance?: number;
-  totalSales?: number;
-  totalSubAgents?: number;
-  activeSubAgents?: number;
-  inactiveSubAgents?: number;
-  totalTransactions?: number;
-  totalCommission?: number;
-  totalTeamBalance?: number;
-  profile?: {
-    currentBalance?: number;
-    totalSales?: number;
-    totalCommission?: number;
-    commissionBalance?: number;
-  };
-  team?: {
-    total?: number;
-    active?: number;
-    inactive?: number;
-  };
-  sales?: {
-    today?: number;
-    month?: number;
+  currentBalance: number;
+  commissionBalance: number;
+  totalSales: number;
+  totalSubAgents: number;
+  activeSubAgents: number;
+  inactiveSubAgents: number;
+  totalTransactions: number;
+  totalCommission: number;
+  totalTeamBalance: number;
+  sales: {
+    today: number;
+    month: number;
   };
 }
+
+interface SubAgentDashboardData {
+  currentBalance: number;
+  commissionBalance: number;
+  totalCommission: number;
+}
+
+const numberValue = (value: unknown): number => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 
 const currency = (value: unknown) =>
   new Intl.NumberFormat("pt-AO", {
@@ -46,65 +49,115 @@ const currency = (value: unknown) =>
     currency: "AOA",
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(Number(value ?? 0));
+  }).format(numberValue(value));
 
 export default function AgentDashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
+  const { user } = useAuth();
+
+  const isSubAgent = user?.role === "SUB_AGENT";
+
+  const [agentData, setAgentData] = useState<DashboardData | null>(null);
+  const [subAgentData, setSubAgentData] =
+    useState<SubAgentDashboardData | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
-  async function loadDashboard() {
-  try {
-    setLoading(true);
-    setError(false);
+  const loadDashboard = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(false);
 
-    const [dashboardResult, userResult] = await Promise.all([
-      AgentService.dashboard(),
-      UserService.me(),
-    ]);
+      const [userResult, commissionResult] = await Promise.all([
+        UserService.me(),
+        AgentService.getCommissionSummary(),
+      ]);
 
-    const dashboard = dashboardResult as DashboardData;
-    const user = userResult as { balance?: number };
+      const userData = userResult as { balance?: number | string };
 
-    setData({
-      ...dashboard,
-      currentBalance: Number(user.balance ?? 0),
-    });
-  } catch (err) {
-    console.error("Erro ao carregar dashboard:", err);
-    setError(true);
-  } finally {
-    setLoading(false);
-  }
-}
+      if (isSubAgent) {
+        setAgentData(null);
+
+        setSubAgentData({
+          currentBalance: numberValue(userData.balance),
+          commissionBalance: numberValue(
+            commissionResult.availableCommission
+          ),
+          totalCommission: numberValue(
+            commissionResult.totalCommission
+          ),
+        });
+
+        return;
+      }
+
+      const dashboardResult = await AgentService.dashboard();
+
+      setSubAgentData(null);
+
+      setAgentData({
+        currentBalance: numberValue(userData.balance),
+        commissionBalance: numberValue(
+          dashboardResult.commissionBalance
+        ),
+        totalSales: numberValue(dashboardResult.totalSales),
+        totalSubAgents: numberValue(dashboardResult.totalSubAgents),
+        activeSubAgents: numberValue(dashboardResult.activeSubAgents),
+        inactiveSubAgents: numberValue(dashboardResult.inactiveSubAgents),
+        totalTransactions: numberValue(
+          dashboardResult.totalTransactions
+        ),
+        totalCommission: numberValue(
+          dashboardResult.totalCommission
+        ),
+        totalTeamBalance: numberValue(
+          dashboardResult.totalTeamBalance
+        ),
+        sales: {
+          today: numberValue(dashboardResult.sales?.today),
+          month: numberValue(dashboardResult.sales?.month),
+        },
+      });
+    } catch (err) {
+      console.error("Erro ao carregar dashboard:", err);
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [isSubAgent]);
 
   useEffect(() => {
     void loadDashboard();
-  }, []);
+  }, [loadDashboard]);
 
-  const balance = data?.currentBalance ?? data?.profile?.currentBalance ?? 0;
-  const commission =
-    data?.commissionBalance ?? data?.profile?.commissionBalance ?? 0;
-  const totalSales = data?.totalSales ?? data?.profile?.totalSales ?? 0;
-  const totalCommission =
-    data?.totalCommission ?? data?.profile?.totalCommission ?? 0;
-  const teamTotal = data?.totalSubAgents ?? data?.team?.total ?? 0;
-  const teamActive = data?.activeSubAgents ?? data?.team?.active ?? 0;
-  const teamInactive =
-    data?.inactiveSubAgents ?? data?.team?.inactive ?? 0;
+  const balance = isSubAgent
+    ? subAgentData?.currentBalance ?? 0
+    : agentData?.currentBalance ?? 0;
+
+  const commission = isSubAgent
+    ? subAgentData?.commissionBalance ?? 0
+    : agentData?.commissionBalance ?? 0;
+
+  const totalCommission = isSubAgent
+    ? subAgentData?.totalCommission ?? 0
+    : agentData?.totalCommission ?? 0;
 
   return (
     <main className="mx-auto max-w-7xl space-y-7 p-4 text-[#EAECEF] md:p-8">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-emerald-400">
-            EMATEA · Área do agente
+            EMATEA · {isSubAgent ? "Área do subagente" : "Área do agente"}
           </p>
+
           <h1 className="text-2xl font-bold tracking-tight text-white md:text-3xl">
             Dashboard
           </h1>
+
           <p className="mt-2 text-sm text-gray-400">
-            Resumo financeiro e desempenho da sua rede.
+            {isSubAgent
+              ? "Resumo da sua carteira e das suas comissões."
+              : "Resumo financeiro e desempenho da sua rede."}
           </p>
         </div>
 
@@ -113,7 +166,10 @@ export default function AgentDashboard() {
           disabled={loading}
           className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-semibold text-gray-200 hover:bg-white/[0.08] disabled:opacity-50 sm:self-auto"
         >
-          <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+          <RefreshCw
+            size={15}
+            className={loading ? "animate-spin" : ""}
+          />
           Atualizar dados
         </button>
       </header>
@@ -121,6 +177,7 @@ export default function AgentDashboard() {
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/20 bg-rose-500/[0.06] p-4 text-sm text-rose-300">
           Não foi possível carregar os dados do dashboard.
+
           <button
             onClick={() => void loadDashboard()}
             className="font-bold underline underline-offset-4"
@@ -137,7 +194,7 @@ export default function AgentDashboard() {
           <div>
             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
               <Wallet size={19} />
-              Saldo disponível
+              Saldo disponível na carteira
             </div>
 
             {loading ? (
@@ -147,7 +204,6 @@ export default function AgentDashboard() {
                 {currency(balance)}
               </p>
             )}
-
           </div>
 
           <div className="flex h-16 w-16 shrink-0 items-center justify-center self-start rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.08] text-emerald-300 sm:self-center">
@@ -156,23 +212,20 @@ export default function AgentDashboard() {
         </div>
       </section>
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <section
+        className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${
+          isSubAgent ? "xl:grid-cols-2" : "xl:grid-cols-3"
+        }`}
+      >
         <MetricCard
           title="Comissão disponível"
           value={currency(commission)}
-          detail="Saldo de comissões"
+          detail="Valor disponível para resgate"
           icon={<BadgeDollarSign size={21} />}
           color="cyan"
           loading={loading}
         />
-        <MetricCard
-          title="Vendas totais"
-          value={currency(totalSales)}
-          detail="Volume de vendas registado"
-          icon={<BarChart3 size={21} />}
-          color="blue"
-          loading={loading}
-        />
+
         <MetricCard
           title="Comissão acumulada"
           value={currency(totalCommission)}
@@ -181,81 +234,117 @@ export default function AgentDashboard() {
           color="purple"
           loading={loading}
         />
-        <MetricCard
-          title="Total de subagentes"
-          value={String(teamTotal)}
-          detail="Subagentes da sua rede"
-          icon={<Users size={21} />}
-          color="blue"
-          loading={loading}
-        />
-        <MetricCard
-          title="Subagentes ativos"
-          value={String(teamActive)}
-          detail="Contas ativas"
-          icon={<UserCheck size={21} />}
-          color="emerald"
-          loading={loading}
-        />
-        <MetricCard
-          title="Subagentes inativos"
-          value={String(teamInactive)}
-          detail="Contas inativas"
-          icon={<UserX size={21} />}
-          color="amber"
-          loading={loading}
-        />
+
+        {!isSubAgent && (
+          <MetricCard
+            title="Vendas totais"
+            value={currency(agentData?.totalSales ?? 0)}
+            detail="Volume de vendas registado"
+            icon={<BarChart3 size={21} />}
+            color="blue"
+            loading={loading}
+          />
+        )}
       </section>
 
-      <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="rounded-2xl border border-white/[0.07] bg-[#15191E] p-5 md:p-6">
-          <div className="mb-5 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-400/[0.08] text-emerald-400">
-              <Activity size={20} />
-            </div>
-            <div>
-              <h2 className="font-bold text-white">Atividade da rede</h2>
-              <p className="text-xs text-gray-500">
-                Resumo dos subagentes
-              </p>
-            </div>
-          </div>
+      {!isSubAgent && (
+        <>
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <MetricCard
+              title="Total de subagentes"
+              value={String(agentData?.totalSubAgents ?? 0)}
+              detail="Subagentes da sua rede"
+              icon={<Users size={21} />}
+              color="blue"
+              loading={loading}
+            />
 
-          <InfoRow label="Subagentes ativos" value={teamActive} />
-          <InfoRow label="Subagentes inativos" value={teamInactive} />
-          <InfoRow
-            label="Total de transações"
-            value={data?.totalTransactions ?? 0}
-          />
-        </div>
+            <MetricCard
+              title="Subagentes ativos"
+              value={String(agentData?.activeSubAgents ?? 0)}
+              detail="Contas ativas"
+              icon={<UserCheck size={21} />}
+              color="emerald"
+              loading={loading}
+            />
 
-        <div className="rounded-2xl border border-white/[0.07] bg-[#15191E] p-5 md:p-6">
-          <div className="mb-5 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-400/[0.08] text-cyan-400">
-              <TrendingUp size={20} />
-            </div>
-            <div>
-              <h2 className="font-bold text-white">Resumo financeiro</h2>
-              <p className="text-xs text-gray-500">
-                Indicadores das operações
-              </p>
-            </div>
-          </div>
+            <MetricCard
+              title="Subagentes inativos"
+              value={String(agentData?.inactiveSubAgents ?? 0)}
+              detail="Contas inativas"
+              icon={<UserX size={21} />}
+              color="amber"
+              loading={loading}
+            />
+          </section>
 
-          <InfoRow
-            label="Vendas de hoje"
-            value={currency(data?.sales?.today ?? 0)}
-          />
-          <InfoRow
-            label="Vendas deste mês"
-            value={currency(data?.sales?.month ?? 0)}
-          />
-          <InfoRow
-            label="Saldo total da equipa"
-            value={currency(data?.totalTeamBalance ?? 0)}
-          />
-        </div>
-      </section>
+          <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div className="rounded-2xl border border-white/[0.07] bg-[#15191E] p-5 md:p-6">
+              <div className="mb-5 flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-400/[0.08] text-emerald-400">
+                  <Activity size={20} />
+                </div>
+
+                <div>
+                  <h2 className="font-bold text-white">
+                    Atividade da rede
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Resumo dos subagentes
+                  </p>
+                </div>
+              </div>
+
+              <InfoRow
+                label="Subagentes ativos"
+                value={agentData?.activeSubAgents ?? 0}
+              />
+
+              <InfoRow
+                label="Subagentes inativos"
+                value={agentData?.inactiveSubAgents ?? 0}
+              />
+
+              <InfoRow
+                label="Total de transações"
+                value={agentData?.totalTransactions ?? 0}
+              />
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.07] bg-[#15191E] p-5 md:p-6">
+              <div className="mb-5 flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-400/[0.08] text-cyan-400">
+                  <TrendingUp size={20} />
+                </div>
+
+                <div>
+                  <h2 className="font-bold text-white">
+                    Resumo financeiro
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Indicadores das operações
+                  </p>
+                </div>
+              </div>
+
+              <InfoRow
+                label="Vendas de hoje"
+                value={currency(agentData?.sales.today ?? 0)}
+              />
+
+              <InfoRow
+                label="Vendas deste mês"
+                value={currency(agentData?.sales.month ?? 0)}
+              />
+
+              <InfoRow
+                label="Saldo total da equipa"
+                value={currency(agentData?.totalTeamBalance ?? 0)}
+              />
+            </div>
+          </section>
+        </>
+      )}
     </main>
   );
 }
@@ -271,7 +360,7 @@ function MetricCard({
   title: string;
   value: string;
   detail: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
   color: "cyan" | "blue" | "purple" | "emerald" | "amber";
   loading: boolean;
 }) {
@@ -287,15 +376,22 @@ function MetricCard({
     <div className="rounded-2xl border border-white/[0.07] bg-[#15191E] p-5 transition hover:border-white/[0.14]">
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-medium text-gray-400">{title}</p>
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${styles[color]}`}>
+
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${styles[color]}`}
+        >
           {icon}
         </div>
       </div>
+
       {loading ? (
         <div className="mt-5 h-7 w-36 animate-pulse rounded bg-white/[0.07]" />
       ) : (
-        <p className="mt-5 break-words text-xl font-bold text-white">{value}</p>
+        <p className="mt-5 break-words text-xl font-bold text-white">
+          {value}
+        </p>
       )}
+
       <p className="mt-3 text-xs text-gray-500">{detail}</p>
     </div>
   );
@@ -311,7 +407,9 @@ function InfoRow({
   return (
     <div className="flex items-center justify-between gap-4 border-b border-white/[0.05] py-3 last:border-0">
       <span className="text-sm text-gray-400">{label}</span>
-      <span className="text-right text-sm font-semibold text-white">{value}</span>
+      <span className="text-right text-sm font-semibold text-white">
+        {value}
+      </span>
     </div>
   );
 }

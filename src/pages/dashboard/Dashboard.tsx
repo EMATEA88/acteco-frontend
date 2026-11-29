@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 
 import { useNavigate } from "react-router-dom";
 
+import { Activity, Clock3, CreditCard, Smartphone, TrendingUp, Wallet } from "lucide-react";
+
+import { Coins as CoinsIcon } from "@phosphor-icons/react";
+
 import { dashboardService } from "../../services/dashboard.service";
 
 import type { DashboardStats } from "../../services/dashboard.service";
@@ -610,87 +614,58 @@ export default function Dashboard() {
 
     try {
 
+      // Carrega em paralelo os indicadores do servidor e a primeira página.
+
       const [statsData, firstPage] = await Promise.all([
 
         dashboardService.getStats(),
 
-        TransactionService.paginate(1, 100)
+        TransactionService.paginate(1, 20)
 
       ]);
 
-      /**
-
-       * =====================================================
-
-       * CARREGAR TODAS AS TRANSAÇÕES FINANCEIRAS
-
-       * =====================================================
-
-       *
-
-       * O endpoint é paginado. Para o contador de vendas não
-
-       * ficar limitado apenas às primeiras 100 transações,
-
-       * percorremos as páginas enquanto houver mais resultados.
-
-       */
-
-      const allTransactions: DashboardTransaction[] = [
+      const initialTransactions: DashboardTransaction[] = [
 
         ...firstPage.transactions
 
       ];
 
+      setStats(statsData);
+      setTransactions(initialTransactions.slice(0, 5));
+      setSuccessfulSales(initialTransactions.filter(isSuccessfulSale).length);
+      calculateMostSoldService(initialTransactions);
+
+      // Mostra o Painel assim que os dados essenciais chegam.
+      // O histórico completo é processado em segundo plano para não bloquear a tela.
+      setLoading(false);
+
       let currentPage = firstPage.pagination.page;
-
       let hasNextPage = firstPage.pagination.hasNextPage;
+      const allTransactions = [...initialTransactions];
 
-      while (hasNextPage) {
+      try {
 
-        const nextPage = await TransactionService.paginate(
+        while (hasNextPage) {
 
-          currentPage + 1,
+          const nextPage = await TransactionService.paginate(currentPage + 1, 20);
 
-          100
+          allTransactions.push(...nextPage.transactions);
+          currentPage = nextPage.pagination.page;
+          hasNextPage = nextPage.pagination.hasNextPage;
 
-        );
+        }
 
-        allTransactions.push(...nextPage.transactions);
+        // Atualiza os indicadores globais depois de terminar a leitura do histórico.
+        setSuccessfulSales(allTransactions.filter(isSuccessfulSale).length);
+        calculateMostSoldService(allTransactions);
 
-        currentPage = nextPage.pagination.page;
+      } catch (historyError) {
 
-        hasNextPage = nextPage.pagination.hasNextPage;
+        // O Painel essencial já está disponível; uma falha no histórico adicional
+        // não deve bloquear a interface nem apresentar erro de carregamento geral.
+        console.error("Erro ao completar o histórico do Painel:", historyError);
 
       }
-
-      /**
-
-       * =====================================================
-
-       * CONTADOR REAL DE VENDAS
-
-       * =====================================================
-
-       */
-
-      const completedSales = allTransactions.filter(
-
-        isSuccessfulSale
-
-      );
-
-      setSuccessfulSales(completedSales.length);
-
-      setStats(statsData);
-
-      // Mantém apenas as 5 transações mais recentes na lista visual.
-
-      setTransactions(allTransactions.slice(0, 5));
-
-      // O serviço mais vendido também usa somente vendas concluídas.
-
-      calculateMostSoldService(allTransactions);
 
     } catch (error) {
 
@@ -705,6 +680,26 @@ export default function Dashboard() {
     }
 
   }
+
+  const getLastOperationName = (tx?: DashboardTransaction) => {
+
+    if (!tx) return "Sem movimentos";
+
+    const metadata = tx.metadata;
+    const planName =
+      metadata?.planName ??
+      metadata?.plan ??
+      metadata?.serviceName ??
+      metadata?.serviceGroupName;
+
+    const rawName = String(planName || tx.description || tx.type || "").trim();
+
+    return rawName
+      .replace(/^\s*(compra|recarga|pagamento)\s+(de|do|da)\s+/i, "")
+      .replace(/^\s*(compra|recarga|pagamento)\s+/i, "")
+      .trim() || "Sem movimentos";
+
+  };
 
   const openTransaction = (id: number) => {
 
@@ -779,11 +774,21 @@ export default function Dashboard() {
       title: "Última Operação",
       value: loading
         ? null
-        : (transactions[0]?.description || "Sem movimentos"),
+        : getLastOperationName(transactions[0]),
       valueColor: "text-emerald-300"
     }
 
   ];
+
+  // Agrupa os últimos movimentos por data, seguindo a organização de Transaction.tsx.
+  const groupedTransactions = transactions.reduce((groups, tx) => {
+    const dateKey = new Date(tx.createdAt).toLocaleDateString("pt-AO", {
+      day: "2-digit",
+      month: "short"
+    });
+    (groups[dateKey] ??= []).push(tx);
+    return groups;
+  }, {} as Record<string, DashboardTransaction[]>);
 
   return (
 
@@ -809,11 +814,26 @@ export default function Dashboard() {
 
               >
 
-                <p className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">
+                <div className="flex items-start justify-between gap-3">
 
-                  {item.title}
+                  <p className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">
 
-                </p>
+                    {item.title}
+
+                  </p>
+
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan-400/15 bg-cyan-400/[0.08] text-cyan-300">
+
+                    {item.title === "Saldo Atual" ? <Wallet size={16} /> :
+                     item.title === "Total Gasto" ? <CreditCard size={16} /> :
+                     item.title === "Total Recargas" ? <Smartphone size={16} /> :
+                     item.title === "Requisições" ? <Activity size={16} /> :
+                     item.title === "Mais Vendido" ? <TrendingUp size={16} /> :
+                     <Clock3 size={16} />}
+
+                  </span>
+
+                </div>
 
                 {loading ? (
 
@@ -843,289 +863,132 @@ export default function Dashboard() {
 
         </section>
 
-        {/* ÚLTIMAS TRANSAÇÕES */}
-
+        {/* ÚLTIMAS TRANSAÇÕES — mesma estrutura de linhas de Transaction.tsx */}
         <section className="px-4 sm:px-6 pt-5">
-
-          <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#0d3040]">
-
-            <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]">
-
+          <div className="mx-auto w-full max-w-3xl space-y-5">
+            <div className="flex items-center justify-between">
               <div>
-
-                <h2 className="text-sm font-semibold text-white">
-
-                  Últimas transações
-
-                </h2>
-
-                <p className="mt-0.5 text-[10px] text-white/35">
-
-                  Movimentos recentes da conta
-
-                </p>
-
+                <h2 className="text-sm font-semibold text-white">Últimas transações</h2>
+                <p className="mt-0.5 text-[10px] text-cyan-100/45">Movimentos recentes da conta</p>
               </div>
-
               <button
-
                 type="button"
-
                 onClick={() => navigate("/transactions")}
-
-                className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 hover:text-cyan-300 transition-colors"
-
+                className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 transition hover:text-white"
               >
-
                 Ver tudo
-
               </button>
-
             </div>
 
             {loading ? (
-
-              <div className="divide-y divide-white/[0.05]">
-
-                {Array.from({ length: 5 }).map((_, idx) => (
-
-                  <div
-
-                    key={idx}
-
-                    className="flex items-center justify-between px-5 py-4 animate-pulse"
-
-                  >
-
-                    <div className="flex items-center gap-3 min-w-0">
-
-                      <div className="h-9 w-9 rounded-lg bg-white/[0.06]" />
-
+              <div className="space-y-3">
+                {[1, 2, 3, 4, 5].map(index => (
+                  <div key={index} className="flex animate-pulse items-center justify-between gap-3 border-b border-cyan-500/10 py-4">
+                    <div className="flex min-w-0 items-center gap-4">
+                      <div className="h-10 w-10 shrink-0 rounded-lg bg-[#144863]" />
                       <div className="space-y-2">
-
-                        <div className="h-3 w-32 rounded bg-white/[0.07]" />
-
-                        <div className="h-2.5 w-20 rounded bg-white/[0.05]" />
-
+                        <div className="h-3 w-36 rounded bg-[#144863]" />
+                        <div className="h-2.5 w-20 rounded bg-[#144863]/60" />
                       </div>
-
                     </div>
-
-                    <div className="h-3 w-16 rounded bg-white/[0.07]" />
-
+                    <div className="h-3 w-20 rounded bg-[#144863]" />
+                  </div>
+                ))}
+              </div>
+            ) : Object.keys(groupedTransactions).length === 0 ? (
+              <div className="border-y border-cyan-500/10 py-12 text-center text-xs font-medium text-cyan-200/55">
+                Nenhuma movimentação recente encontrada.
+              </div>
+            ) : (
+              Object.entries(groupedTransactions).map(([date, dailyTransactions]) => (
+                <div key={date} className="space-y-3">
+                  <div className="flex items-center gap-3 pt-1">
+                    <span className="shrink-0 font-mono text-[10px] font-black uppercase tracking-wider text-cyan-300/60">{date}</span>
+                    <div className="h-px flex-1 bg-cyan-500/10" />
                   </div>
 
-                ))}
-
-              </div>
-
-            ) : transactions.length === 0 ? (
-
-              <div className="px-5 py-12 text-center">
-
-                <p className="text-sm text-white/50">
-
-                  Nenhuma movimentação recente encontrada.
-
-                </p>
-
-              </div>
-
-            ) : (
-
-              <div className="divide-y divide-white/[0.05]">
-
-                {transactions.map((tx) => {
-
-                  const descUpper = (tx.description || "").toUpperCase();
-
-                  const typeUpper = (tx.type || "").toUpperCase();
-
-                  const isGift = typeUpper === "GIFT";
-
-                  const isOut =
-                    !isGift && (
-                      descUpper.includes("COMPRA") ||
-                      typeUpper.includes("SPENT") ||
-                      typeUpper.includes("OUT") ||
-                      typeUpper.includes("WITHDRAW") ||
-                      typeUpper.includes("PAYMENT") ||
+                  {dailyTransactions.map((tx) => {
+                    const typeUpper = String(tx.type || "").toUpperCase();
+                    const descriptionLower = String(tx.description || "").toLowerCase();
+                    const isGift = typeUpper === "GIFT";
+                    const isCommission = typeUpper === "COMMISSION";
+                    const isOut = !isGift && !isCommission && (
+                      descriptionLower.includes("compra") ||
+                      typeUpper.includes("SPENT") || typeUpper.includes("OUT") ||
+                      typeUpper.includes("WITHDRAW") || typeUpper.includes("PAYMENT") ||
                       typeUpper.includes("DEBIT")
                     );
-
-                  const operatorKey = getOperatorName(tx);
-
-                  /**
-
-                   * Operações próprias da EMATEA usam o logotipo oficial.
-
-                   * SERVICE_DEBIT não entra automaticamente porque também
-
-                   * representa compras de serviços dos provedores.
-
-                   * Taxas de levantamento que usam SERVICE_DEBIT são
-
-                   * identificadas pela descrição.
-
-                   */
-
-                  const descriptionLower =
-
-                    String(tx.description || "").toLowerCase();
-
-                  const isEmateaOperation =
-
-                    isGift ||
-                    typeUpper === "DEPOSIT" ||
-
-                    typeUpper.includes("DEPOSIT") ||
-
-                    typeUpper === "WITHDRAW" ||
-
-                    typeUpper.includes("WITHDRAW") ||
-
-                    typeUpper === "FEE" ||
-
-                    typeUpper === "CHARGE" ||
-
-                    typeUpper === "SERVICE_FEE" ||
-
-                    (
-
-                      typeUpper === "SERVICE_DEBIT" &&
-
-                      descriptionLower.includes("taxa")
-
-                    ) ||
-
-                    descriptionLower.includes("wallet deposit") ||
-
-                    descriptionLower.includes("depósito") ||
-
-                    descriptionLower.includes("deposito");
-
-                  const logoSrc = isEmateaOperation
-
-                    ? "/logo.png"
-
-                    : getOperatorLogo(operatorKey);
-
-                  return (
-
-                    <button
-
-                      type="button"
-
-                      key={tx.id}
-
-                      onClick={() => openTransaction(tx.id)}
-
-                      className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors"
-
-                    >
-
-                      <div className="flex items-center gap-3 min-w-0">
-
-                        <div
-                          className={`h-10 w-10 shrink-0 overflow-hidden flex items-center justify-center ${
-                            isGift
-                              ? "rounded-full border border-cyan-400/20 bg-transparent"
-                              : "rounded-lg border border-white/[0.08] bg-[#0a2533]"
-                          }`}
-                        >
-
-                          {logoSrc ? (
-
-                            <img
-
-                              src={logoSrc}
-
-                              alt={isEmateaOperation ? "EMATEA" : (operatorKey ?? "Operadora")}
-
-                              className={`w-full h-full ${isGift ? "rounded-full object-contain" : "object-cover"}`}
-
-                            />
-
-                          ) : (
-
-                            <span className="text-[10px] font-semibold uppercase text-white/35">
-
-                              {operatorKey
-
-                                ? operatorKey.slice(0, 3)
-
-                                : "TX"}
-
-                            </span>
-
-                          )}
-
-                        </div>
-
-                        <div className="min-w-0">
-
-                          <p className="text-xs sm:text-sm font-medium text-white truncate">
-
-                            {tx.description || tx.type}
-
-                          </p>
-
-                          <p className="mt-1 text-[10px] text-white/35">
-
-                            {new Date(tx.createdAt).toLocaleDateString("pt-AO")}{" "}
-
-                            às{" "}
-
-                            {new Date(tx.createdAt).toLocaleTimeString([], {
-
-                              hour: "2-digit",
-
-                              minute: "2-digit"
-
-                            })}
-
-                          </p>
-
-                        </div>
-
-                      </div>
-
-                      <p
-
-                        className={`shrink-0 text-xs sm:text-sm font-semibold ${
-                          isGift
-                            ? "text-emerald-400"
-                            : isOut
-                              ? "text-rose-400"
-                              : "text-cyan-300"
-                        }`}
-
+                    const operatorKey = getOperatorName(tx);
+                    const isEmateaOperation = isGift || isCommission || typeUpper === "DEPOSIT" ||
+                      typeUpper.includes("DEPOSIT") || typeUpper === "WITHDRAW" ||
+                      typeUpper.includes("WITHDRAW") || typeUpper === "FEE" ||
+                      typeUpper === "CHARGE" || typeUpper === "SERVICE_FEE" ||
+                      (typeUpper === "SERVICE_DEBIT" && descriptionLower.includes("taxa")) ||
+                      descriptionLower.includes("wallet deposit") || descriptionLower.includes("depósito") ||
+                      descriptionLower.includes("deposito");
+                    const logoSrc = isCommission ? null : isEmateaOperation ? "/logo.png" : getOperatorLogo(operatorKey);
+                    const dateTime = new Date(tx.createdAt);
+                    const displayName = isGift || isCommission
+                      ? (tx.description?.trim() || tx.type)
+                      : getLastOperationName(tx);
+
+                    return (
+                      <button
+                        key={`${tx.type}-${tx.id}`}
+                        type="button"
+                        onClick={() => openTransaction(tx.id)}
+                        className="flex w-full items-center gap-3 border-b border-cyan-500/10 py-3.5 text-left transition-colors hover:bg-[#0e364a]/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
                       >
+                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden border ${
+                          isGift ? "rounded-full border-cyan-400/20 bg-transparent p-0" :
+                          isCommission ? "rounded-lg border-cyan-500/30 bg-cyan-500/10 text-cyan-300" :
+                          logoSrc ? "rounded-lg border-cyan-500/30 bg-white" :
+                          isOut ? "rounded-lg border-rose-500/30 bg-rose-500/10 text-rose-400" :
+                          "rounded-lg border-cyan-500/30 bg-cyan-500/10 text-cyan-300"
+                        }`}>
+                          {isCommission ? (
+                            <CoinsIcon size={19} weight="duotone" />
+                          ) : logoSrc ? (
+                            <img src={logoSrc} alt={isEmateaOperation ? "EMATEA" : operatorKey ?? "Operadora"}
+                              className={`h-full w-full object-contain p-1 ${isGift ? "rounded-full" : ""}`} loading="lazy" />
+                          ) : (
+                            <span className="text-[9px] font-semibold uppercase text-white/45">{operatorKey ? operatorKey.slice(0, 3) : "TX"}</span>
+                          )}
+                        </div>
 
-                        {isOut ? "-" : "+"}
+                        <div className="min-w-0 flex-1">
+                          <p className="whitespace-normal break-words text-[12px] font-extrabold uppercase leading-snug tracking-wide text-white">
+                            {displayName}
+                          </p>
+                          <div className="mt-1 flex min-w-0 items-center gap-2 text-[10px] text-cyan-200/70">
+                            <span className="shrink-0 font-mono">
+                              {dateTime.toLocaleTimeString("pt-AO", { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                            {operatorKey && !isCommission && (
+                              <span className="truncate font-semibold uppercase tracking-wide">
+                                {operatorKey === "DSTV" ? "DStv" : operatorKey.replace(/_/g, " ")}
+                              </span>
+                            )}
+                          </div>
+                        </div>
 
-                        {Number(tx.amount).toLocaleString("pt-PT")}{" "}
-
-                        <span className="text-[9px] font-normal text-white/35">
-
-                          Kz
-
-                        </span>
-
-                      </p>
-
-                    </button>
-
-                  );
-
-                })}
-
-              </div>
-
+                        <div className="shrink-0 pl-2 text-right">
+                          <p className={`whitespace-nowrap font-mono text-xs font-bold tabular-nums ${
+                            isGift ? "text-emerald-400" : isOut ? "text-rose-400" : "text-cyan-300"
+                          }`}>
+                            {isOut ? "-" : "+"}{Number(tx.amount).toLocaleString("pt-AO")} {tx.currency === "USDT" ? "USDT" : "Kz"}
+                          </p>
+                          <span className="mt-1 inline-block rounded border border-cyan-500/30 bg-[#144863] px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-cyan-300/70">
+                            {tx.currency || "AOA"}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))
             )}
-
           </div>
-
         </section>
 
         <div className="h-8" />

@@ -19,7 +19,6 @@ import {
   Wallet,
   SealCheck,
   PaperPlaneTilt,
-  Gear,
   Info,
   ChatCircle,
   Users,
@@ -193,25 +192,13 @@ export default function Profile() {
               </div>
 
               <div className="flex flex-col items-end gap-2 shrink-0">
-                {(rawRole === "USER" ||
-                  rawRole === "SUB_AGENT" ||
-                  !["AGENT", "ADMIN"].includes(rawRole)) && (
-                  <button
-                    onClick={() => navigate("/settings")}
-                    className="w-8 h-8 flex items-center justify-center rounded-lg border border-cyan-500/15 text-cyan-300 hover:text-white hover:bg-[#0e364a] transition-colors cursor-pointer"
-                    title="Configurações"
-                    aria-label="Configurações"
-                  >
-                    <Gear size={16} weight="bold" />
-                  </button>
-                )}
 
-                {(rawRole === "AGENT" || rawRole === "ADMIN") && (
-                  <div className="scale-90 origin-right">
+                {["AGENT", "SUB_AGENT", "ADMIN"].includes(rawRole) && (
+                   <div className="scale-90 origin-right">
                     <AgentMenuButton
-                      onClick={() => setAgentMenuOpen(true)}
-                    />
-                  </div>
+                     onClick={() => setAgentMenuOpen(true)}
+                   />
+                </div>
                 )}
 
                 <span
@@ -464,7 +451,10 @@ export default function Profile() {
         open={agentMenuOpen}
         onClose={() => setAgentMenuOpen(false)}
       >
-        <AgentSidebar onClose={() => setAgentMenuOpen(false)} />
+        <AgentSidebar
+  role={rawRole}
+  onClose={() => setAgentMenuOpen(false)}
+/>
       </AgentDrawer>
     </div>
   )
