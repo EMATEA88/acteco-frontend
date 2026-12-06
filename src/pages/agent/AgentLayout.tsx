@@ -11,6 +11,10 @@ export default function AgentLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const { user } = useAuth();
 
+  const canViewCompensation =
+    user?.role === "SUB_AGENT" &&
+    user?.subAgent?.hasEmateaCompensation === true;
+
   return (
     <div className="min-h-screen bg-[#0B0E11] text-[#EAECEF] flex flex-col">
       <header className="bg-[#161A1E]/40 backdrop-blur-md border-b border-white/[0.04] px-6 py-5 flex items-center justify-between">
@@ -34,6 +38,7 @@ export default function AgentLayout() {
         <AgentSidebar
           onClose={() => setMenuOpen(false)}
           role={user?.role ?? ""}
+          canViewCompensation={canViewCompensation}
         />
       </AgentDrawer>
     </div>

@@ -35,6 +35,9 @@ type User = {
   publicId: string
   balance: number
   role: "USER" | "AGENT" | "SUB_AGENT" | "ADMIN" | string
+  subAgent?: {
+  hasEmateaCompensation: boolean
+} | null
 }
 
 type KYCState = {
@@ -454,6 +457,10 @@ export default function Profile() {
         <AgentSidebar
   role={rawRole}
   onClose={() => setAgentMenuOpen(false)}
+  canViewCompensation={
+    rawRole === "SUB_AGENT" &&
+    user?.subAgent?.hasEmateaCompensation === true
+  }
 />
       </AgentDrawer>
     </div>

@@ -6,6 +6,7 @@ import {
   ChartLine,
   User,
   Gear,
+  Wallet,
   X,
 } from "@phosphor-icons/react";
 
@@ -14,6 +15,7 @@ import { NavLink } from "react-router-dom";
 type AgentSidebarProps = {
   onClose: () => void;
   role: string;
+  canViewCompensation: boolean;
 };
 
 const menus = [
@@ -32,6 +34,12 @@ const menus = [
     title: "Comissões",
     icon: Coins,
     to: "/agent/commissions",
+  },
+  {
+    title: "Remuneração",
+    icon: Wallet,
+    to: "/agent/compensation",
+    subAgentOnly: true,
   },
   {
     title: "Estatísticas",
@@ -53,10 +61,23 @@ const menus = [
 export default function AgentSidebar({
   onClose,
   role,
+  canViewCompensation,
 }: AgentSidebarProps) {
-  const visibleMenus = menus.filter(
-    (item) => !(role === "SUB_AGENT" && item.agentOnly)
-  );
+
+  const visibleMenus = menus.filter((item) => {
+    if (role === "SUB_AGENT" && item.agentOnly) {
+      return false;
+    }
+
+    if (item.subAgentOnly) {
+      return (
+        role === "SUB_AGENT" &&
+        canViewCompensation
+      );
+    }
+
+    return true;
+  });
 
   const panelTitle =
     role === "SUB_AGENT"
@@ -75,7 +96,6 @@ export default function AgentSidebar({
   return (
     <aside className="h-full flex flex-col bg-[#0a2533] text-[#e0f2fe] antialiased">
 
-      {/* IDENTIDADE */}
       <div className="px-5 py-5 border-b border-cyan-500/10 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-full border border-cyan-500/25 overflow-hidden bg-[#0e364a] p-1 shadow-inner shrink-0">
@@ -107,7 +127,6 @@ export default function AgentSidebar({
         </button>
       </div>
 
-      {/* NAVEGAÇÃO */}
       <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
         <p className="px-3 mb-3 text-[10px] font-semibold uppercase tracking-wider text-[#7897a7]">
           Menu principal
@@ -161,7 +180,6 @@ export default function AgentSidebar({
         })}
       </nav>
 
-      {/* RODAPÉ */}
       <div className="px-5 py-4 border-t border-cyan-500/10">
         <p className="text-[10px] text-[#7897a7] text-center">
           EMATEA · {footerTitle}

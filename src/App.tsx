@@ -34,6 +34,7 @@ import Password from './pages/Password'
 import KYCPage from './pages/user/KYCPage'
 import Settings from './pages/Settings'
 import RecargasPage from "./pages/recharges/RecargasPage";
+import SubAgentCompensationPage from "./pages/SubAgentCompensationPage";
 
 /* ===== AGENT ===== */
 import AgentLayout from "./pages/agent/AgentLayout";
@@ -222,6 +223,11 @@ function App() {
             path="commissions"
             element={<AgentCommissions />}
           />
+
+          <Route
+            path="compensation"
+            element={<SubAgentCompensationPage />}
+         />
 
           <Route
             path="statistics"
