@@ -1387,19 +1387,50 @@ if (!isSuccessful && !pending) {
       });
 
     } catch (error: any) {
+      const errorData = error?.response?.data ?? {};
+      const httpStatus = Number(error?.response?.status ?? 0);
+      const errorCode = String(errorData.code ?? errorData.errorCode ?? "");
+
+      // O backend usa HTTP 409 quando já existe uma recarga em curso.
+      // Axios trata 409 como erro HTTP, mas a operação não é uma falha.
+      const isAlreadyProcessing =
+        errorCode === "PURCHASE_ALREADY_IN_PROGRESS" ||
+        (httpStatus === 409 && errorData.pending === true);
+
+      if (isAlreadyProcessing) {
+  const referenceForPending = requiresDocumentQuery
+    ? String(customerInfo?.Client_Number ?? "").trim()
+    : customerReference.trim();
+
+  setResultData({
+    success: true,
+    pending: true,
+    transaction: {
+      id: errorData.serviceRequestId ?? errorData.transactionId ?? "N/D",
+      client: referenceForPending,
+      operator: operatorInfo.name,
+      amount: payableAmount,
+      currency: "AOA",
+      createdAt: new Date().toISOString(),
+      status: "IN_PROGRESS",
+      customerName: extractCustomerName(customerInfo) ?? undefined,
+      customerAddress: customerInfo?.Address ?? customerInfo?.address ?? null,
+      invoiceNumber: customerInfo?.Invoice_Number ?? customerInfo?.invoiceNumber ?? null,
+      clientNumber:
+        customerInfo?.Client_Number ??
+        customerInfo?.clientNumber ??
+        referenceForPending,
+    },
+  });
+  return;
+}
 
       setResultData({
-
         success: false,
-
         errorMessage:
-
-          error?.response?.data?.message ??
-
-          error?.response?.data?.error ??
-
-          "Erro ao efetuar compra. Tente novamente."
-
+          errorData.message ??
+          errorData.error ??
+          "Erro ao efetuar compra. Consulte o histórico antes de tentar novamente."
       });
 
     } finally {

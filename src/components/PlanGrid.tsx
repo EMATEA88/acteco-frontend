@@ -1774,7 +1774,7 @@ export default function PlanGrid({
 
                     <span className="min-w-0">
 
-                      <span className="block font-semibold text-white">{plan.name}</span>
+                      <span className="block font-semibold text-white">{plan.name.toLocaleUpperCase("pt-PT")}</span>
 
                       <span className="mt-1 block text-xs text-cyan-100/60">
 
@@ -2060,7 +2060,7 @@ export default function PlanGrid({
 
                           >
 
-                            {plan.name}
+                            {plan.name.toLocaleUpperCase("pt-PT")}
 
                           </h4>
 
