@@ -1,52 +1,158 @@
-import { useEffect, useState } from "react"
-import { KYCService } from "../../services/kyc"
+import { useEffect, useRef, useState, type ChangeEvent } from "react"
 import { useAuth } from "../../contexts/AuthContext"
+import { KYCService } from "../../services/kyc"
+import { api } from "../../services/api"
 import { useNavigate } from "react-router-dom"
 import {
-  ShieldCheck,
+  ArrowLeft,
   CheckCircle,
   Clock,
   XCircle,
-  ArrowLeft,
-  UserFocus,
   IdentificationCard,
-  Camera
+  Camera,
+  Image,
+  UserCircle,
+  MagnifyingGlass,
+  CircleNotch,
+  Check
 } from "@phosphor-icons/react"
 import Toast from "../../components/ui/Toast"
+
+type VerificationStatus = "LOADING" | "VERIFIED" | "PENDING" | "REJECTED" | string
+
+type UploadCardProps = {
+  title: string
+  file: File | null
+  onChange: (file: File | null) => void
+  camera?: boolean
+  id: string
+}
 
 export default function KYCPage() {
   const navigate = useNavigate()
   const { refreshUser } = useAuth()
-  
-  const [status, setStatus] = useState("LOADING")
+
+  const [status, setStatus] = useState<VerificationStatus>("LOADING")
+  const [nif, setNif] = useState("")
   const [fullName, setFullName] = useState("")
-  
+  const [nifLoading, setNifLoading] = useState(false)
+  const [nifVerified, setNifVerified] = useState(false)
+  const [nifError, setNifError] = useState("")
+
   const [frontFile, setFrontFile] = useState<File | null>(null)
   const [backFile, setBackFile] = useState<File | null>(null)
   const [selfieFile, setSelfieFile] = useState<File | null>(null)
 
   const [loading, setLoading] = useState(false)
-  const [toast, setToast] = useState({ visible: false, message: "", type: "error" as "success" | "error" })
+  const [toast, setToast] = useState({
+    visible: false,
+    message: "",
+    type: "error" as "success" | "error"
+  })
 
-  function showToast(message: string, type: "success" | "error") {
+  useEffect(() => {
+    if (!toast.visible) return
+    const timer = window.setTimeout(() => {
+      setToast(previous => ({ ...previous, visible: false }))
+    }, 3500)
+    return () => window.clearTimeout(timer)
+  }, [toast.visible, toast.message])
+
+  function notify(message: string, type: "success" | "error" = "error") {
     setToast({ visible: true, message, type })
-    setTimeout(() => setToast(prev => ({ ...prev, visible: false })), 3000)
   }
 
   async function loadStatus() {
     try {
-      const res = await KYCService.status()
-      const newStatus = res.data.status
-      setStatus(newStatus)
-      if (newStatus === "VERIFIED") await refreshUser()
+      const response = await KYCService.status()
+      const nextStatus = response.data.status
+      setStatus(nextStatus)
+      if (nextStatus === "VERIFIED") await refreshUser()
     } catch {
-      showToast("Erro ao sincronizar status de verificação", "error")
+      notify("Não foi possível carregar o estado da verificação.")
+      setStatus("NOT_SUBMITTED")
     }
   }
 
+  useEffect(() => {
+    void loadStatus()
+  }, [])
+
+  async function handleVerifyNif() {
+    const normalizedNif = nif.replace(/\s+/g, "").toUpperCase()
+
+    if (!normalizedNif) {
+      setNifError("Introduza o número do BI ou NIF.")
+      return
+    }
+
+    try {
+      setNifLoading(true)
+      setNifError("")
+      setNifVerified(false)
+      setFullName("")
+
+      const { data } = await api.post<{
+        success: boolean
+        data?: {
+          nif: string
+          name: string
+          status: string
+        }
+      }>("/agt/verify-nif", { nif: normalizedNif })
+
+      if (!data?.success || !data.data?.name?.trim()) {
+        throw new Error("NIF_INVALID_RESPONSE")
+      }
+
+      if (data.data.status !== "active") {
+        throw new Error("NIF_INACTIVE")
+      }
+
+      setNif(normalizedNif)
+      setFullName(data.data.name.trim())
+      setNifVerified(true)
+      notify("Identidade confirmada.", "success")
+    } catch (error: any) {
+      const httpStatus = error?.response?.status
+      const code = error?.response?.data?.code
+      const message =
+        error?.message === "NIF_INACTIVE"
+          ? "Este documento não está ativo."
+          : httpStatus === 404 || code === "NIF_NOT_FOUND"
+            ? "Documento não encontrado."
+            : httpStatus === 429
+              ? "Limite de consultas atingido. Tente mais tarde."
+              : httpStatus >= 500
+                ? "Serviço temporariamente indisponível."
+                : "Não foi possível confirmar o documento. Verifique o número."
+
+      setNifVerified(false)
+      setFullName("")
+      setNifError(message)
+      notify(message)
+    } finally {
+      setNifLoading(false)
+    }
+  }
+
+  function handleNifChange(value: string) {
+    setNif(value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase())
+    setNifVerified(false)
+    setFullName("")
+    setNifError("")
+  }
+
   async function submit() {
-    if (!fullName || fullName.trim().length < 5) return showToast("Nome completo obrigatório", "error")
-    if (!frontFile || !backFile || !selfieFile) return showToast("Selecione todos os documentos", "error")
+    if (!nifVerified || !fullName.trim()) {
+      notify("Consulte e confirme o BI/NIF antes de continuar.")
+      return
+    }
+
+    if (!frontFile || !backFile || !selfieFile) {
+      notify("Carregue a frente, o verso e a selfie.")
+      return
+    }
 
     try {
       setLoading(true)
@@ -57,194 +163,382 @@ export default function KYCPage() {
       formData.append("selfieImage", selfieFile)
 
       await KYCService.submit(formData)
-      showToast("Processo de auditoria iniciado", "success")
-      loadStatus()
-    } catch (err: any) {
-      showToast(err.response?.data?.message || "Erro no envio", "error")
+      notify("Documentos enviados.", "success")
+      await loadStatus()
+    } catch (error: any) {
+      notify(error?.response?.data?.message || "Não foi possível enviar os documentos.")
     } finally {
       setLoading(false)
     }
   }
 
-  useEffect(() => { loadStatus() }, [])
+  if (status === "LOADING") {
+    return (
+      <div className="min-h-screen bg-[#0a2533] px-5 py-8 text-[#e0f2fe]">
+        <div className="mx-auto max-w-xl animate-pulse space-y-4">
+          <div className="h-10 w-40 rounded-lg bg-[#0e364a]" />
+          <div className="h-36 rounded-2xl bg-[#0e364a]" />
+          <div className="h-36 rounded-2xl bg-[#0e364a]" />
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div className="min-h-screen bg-[#0a2533] text-[#e0f2fe] font-sans selection:bg-cyan-500/30">
-      
-      <Toast message={toast.message} visible={toast.visible} type={toast.type} />
+    <div className="min-h-screen bg-[#0a2533] pb-28 font-sans text-[#e0f2fe]">
+      <Toast
+        message={toast.message}
+        visible={toast.visible}
+        type={toast.type}
+        onClose={() => setToast(previous => ({ ...previous, visible: false }))}
+      />
 
-      {/* HEADER PREMIUM */}
-      <header className="sticky top-0 z-50 bg-[#0a2533]/90 backdrop-blur-xl border-b border-cyan-500/10 px-6 py-5 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <button 
-            onClick={() => navigate(-1)} 
-            className="p-2 bg-[#0e364a] border border-cyan-500/20 rounded-full text-cyan-300 hover:bg-[#124158] hover:text-white transition-all cursor-pointer shadow-sm"
-          >
-            <ArrowLeft size={20} weight="bold" />
-          </button>
-          <h1 className="text-xl font-black tracking-tighter uppercase font-mono text-white">KYC Protocol</h1>
-        </div>
-        <ShieldCheck size={26} weight="fill" className="text-cyan-400" />
+      <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-cyan-500/10 bg-[#0a2533]/95 px-4 py-4 backdrop-blur">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          aria-label="Voltar"
+          className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-500/20 bg-[#0e364a] text-cyan-200 transition hover:bg-[#124158]"
+        >
+          <ArrowLeft size={20} />
+        </button>
+        <h1 className="text-lg font-semibold text-white">Verificação de identidade</h1>
       </header>
 
-      <main className="px-6 py-8 space-y-8 max-w-xl mx-auto pb-32 relative">
-        
-        {/* LUZ DE FUNDO */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-64 bg-cyan-500/[0.06] rounded-full filter blur-[100px] pointer-events-none"></div>
-
-        {status !== "LOADING" && <StatusBadge status={status} />}
+      <main className="mx-auto max-w-xl space-y-4 px-4 py-5">
+        <StatusPanel status={status} />
 
         {status !== "VERIFIED" && status !== "PENDING" && (
-          <div className="bg-[#0e364a] border border-cyan-500/20 rounded-[2.5rem] p-8 space-y-8 shadow-2xl shadow-cyan-950/20 relative z-10">
-            
-            <div className="space-y-6">
-              {/* INPUT NOME */}
-              <div className="space-y-2">
-                <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-200/70 ml-1 font-mono">
-                  Nome Completo (Identidade)
-                </label>
-                <div className="relative group">
-                  <input
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="João Manuel Silva"
-                    className="w-full h-14 px-5 rounded-2xl bg-[#0a2533] border border-cyan-500/20 focus:border-cyan-400 focus:ring-4 focus:ring-cyan-500/10 transition-all outline-none text-sm font-medium font-mono text-white placeholder:text-cyan-200/30"
-                  />
-                  <UserFocus size={20} className="absolute right-5 top-1/2 -translate-y-1/2 text-cyan-200/40 group-focus-within:text-cyan-400 transition-colors" />
-                </div>
+          <>
+            <section className="rounded-2xl border border-cyan-500/20 bg-[#0e364a] p-4 sm:p-5">
+              <div className="mb-4 flex items-center gap-2">
+                <IdentificationCard size={20} className="text-cyan-300" />
+                <h2 className="text-sm font-semibold text-white">Identificação</h2>
               </div>
 
-              {/* UPLOADS */}
-              <div className="grid grid-cols-1 gap-6">
-                <UploadCard 
-                  label="B.I Frontal" 
-                  icon={<IdentificationCard size={28} weight="duotone" />} 
-                  file={frontFile} 
-                  setFile={setFrontFile} 
-                  id="front"
+              <label htmlFor="kyc-nif" className="mb-2 block text-sm font-medium text-cyan-100/80">
+                Número do BI ou NIF
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="kyc-nif"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={20}
+                  value={nif}
+                  disabled={nifLoading || nifVerified}
+                  onChange={event => handleNifChange(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      void handleVerifyNif()
+                    }
+                  }}
+                  placeholder="Introduza o número"
+                  className="h-12 min-w-0 flex-1 rounded-xl border border-cyan-500/20 bg-[#0a2533] px-3 text-sm uppercase text-white outline-none transition placeholder:text-cyan-100/35 focus:border-cyan-400 disabled:opacity-70"
                 />
-                <UploadCard 
-                  label="B.I Traseiro" 
-                  icon={<IdentificationCard size={28} weight="duotone" />} 
-                  file={backFile} 
-                  setFile={setBackFile} 
-                  id="back"
-                />
-                <UploadCard 
-                  label="Selfie Biométrica" 
-                  icon={<Camera size={28} weight="duotone" />} 
-                  file={selfieFile} 
-                  setFile={setSelfieFile} 
-                  id="selfie"
-                />
+                <button
+                  type="button"
+                  onClick={() => void handleVerifyNif()}
+                  disabled={!nif.trim() || nifLoading || nifVerified}
+                  className="inline-flex h-12 shrink-0 items-center gap-2 rounded-xl bg-cyan-600 px-3 text-sm font-semibold text-white transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {nifLoading ? (
+                    <CircleNotch size={17} className="animate-spin" />
+                  ) : nifVerified ? (
+                    <Check size={17} />
+                  ) : (
+                    <MagnifyingGlass size={17} />
+                  )}
+                  {nifLoading ? "A consultar" : nifVerified ? "Confirmado" : "Consultar"}
+                </button>
               </div>
-            </div>
+
+              {nifError && <p role="alert" className="mt-2 text-xs text-red-300">{nifError}</p>}
+
+              {nifVerified && (
+                <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-3">
+                  <p className="mb-1 text-xs text-emerald-200/70">Nome associado ao documento</p>
+                  <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                    <UserCircle size={17} className="text-emerald-300" />
+                    {fullName}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <UploadCard
+              id="kyc-front"
+              title="Bilhete de Identidade — Frente"
+              file={frontFile}
+              onChange={setFrontFile}
+              camera
+            />
+
+            <UploadCard
+              id="kyc-back"
+              title="Bilhete de Identidade — Verso"
+              file={backFile}
+              onChange={setBackFile}
+              camera
+            />
+
+            <UploadCard
+              id="kyc-selfie"
+              title="Fotografia do rosto"
+              file={selfieFile}
+              onChange={setSelfieFile}
+              camera
+            />
 
             <button
-              onClick={submit}
-              disabled={loading}
-              className="w-full h-16 rounded-2xl font-black font-mono text-xs uppercase tracking-widest bg-cyan-600 text-white hover:bg-cyan-500 transition-all active:scale-[0.98] disabled:opacity-20 shadow-xl shadow-cyan-950/20 flex items-center justify-center gap-2 cursor-pointer"
+              type="button"
+              onClick={() => void submit()}
+              disabled={loading || !nifVerified || !frontFile || !backFile || !selfieFile}
+              className="flex h-13 min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-5 py-4 text-sm font-semibold text-white transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {loading ? (
-                <div className="w-6 h-6 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
+                <>
+                  <CircleNotch size={19} className="animate-spin" />
+                  A enviar...
+                </>
               ) : (
-                <>Finalizar Auditoria <CheckCircle size={22} weight="fill" /></>
+                <>
+                  Enviar documentos
+                  <CheckCircle size={19} />
+                </>
               )}
             </button>
-          </div>
+          </>
         )}
       </main>
     </div>
   )
 }
 
-/* ================= STATUS BADGE PREMIUM ================= */
+function StatusPanel({ status }: { status: string }) {
+  if (status === "VERIFIED") {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-emerald-400/20 bg-[#0e364a] p-4">
+        <CheckCircle size={25} weight="fill" className="shrink-0 text-emerald-400" />
+        <div>
+          <h2 className="text-sm font-semibold text-white">Identidade verificada</h2>
+          <p className="mt-0.5 text-xs text-cyan-100/65">A verificação foi concluída.</p>
+        </div>
+      </div>
+    )
+  }
 
-function StatusBadge({ status }: { status: string }) {
-  const map: any = {
-    VERIFIED: {
-      icon: <CheckCircle size={28} weight="fill" />,
-      title: "Identidade Verificada",
-      desc: "Acesso total aos serviços premium ativado.",
-      style: "bg-cyan-500/10 text-cyan-400 border-cyan-500/30 shadow-cyan-500/5"
-    },
-    PENDING: {
-      icon: <Clock size={28} weight="fill" />,
-      title: "Auditoria em Curso",
-      desc: "Estamos a validar os seus documentos. Aguarde.",
-      style: "bg-cyan-500/10 text-cyan-300 border-cyan-500/20 shadow-cyan-500/5"
-    },
-    REJECTED: {
-      icon: <XCircle size={28} weight="fill" />,
-      title: "Verificação Recusada",
-      desc: "Documentos ilegíveis ou inválidos. Tente novamente.",
-      style: "bg-red-500/10 text-red-400 border-red-500/20 shadow-red-500/5"
+  if (status === "PENDING") {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-cyan-400/20 bg-[#0e364a] p-4">
+        <Clock size={25} className="shrink-0 text-cyan-300" />
+        <div>
+          <h2 className="text-sm font-semibold text-white">Verificação em análise</h2>
+          <p className="mt-0.5 text-xs text-cyan-100/65">Aguarde a validação dos documentos.</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (status === "REJECTED") {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-red-400/20 bg-[#0e364a] p-4">
+        <XCircle size={25} className="shrink-0 text-red-400" />
+        <div>
+          <h2 className="text-sm font-semibold text-white">Verificação recusada</h2>
+          <p className="mt-0.5 text-xs text-cyan-100/65">Envie novamente imagens legíveis e válidas.</p>
+        </div>
+      </div>
+    )
+  }
+
+  return null
+}
+
+function UploadCard({ title, file, onChange, id }: UploadCardProps) {
+  const [preview, setPreview] = useState<string | null>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraError, setCameraError] = useState("")
+  const [cameraLoading, setCameraLoading] = useState(false)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const galleryInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!file) {
+      setPreview(null)
+      return
+    }
+    const objectUrl = URL.createObjectURL(file)
+    setPreview(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [file])
+
+  useEffect(() => {
+    return () => {
+      streamRef.current?.getTracks().forEach(track => track.stop())
+    }
+  }, [])
+
+  function handleFile(event: ChangeEvent<HTMLInputElement>) {
+    onChange(event.target.files?.[0] ?? null)
+    event.target.value = ""
+  }
+
+  async function openCamera() {
+    setCameraError("")
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("A câmara não está disponível neste navegador. Utilize HTTPS ou localhost e permita o acesso à câmara.")
+      return
+    }
+
+    try {
+      setCameraLoading(true)
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: id === "kyc-selfie" ? "user" : { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+      })
+      streamRef.current = stream
+      setCameraOpen(true)
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+          void videoRef.current.play().catch(() => {
+            setCameraError("Não foi possível iniciar a pré-visualização da câmara.")
+          })
+        }
+      })
+    } catch (error) {
+      const name = (error as DOMException)?.name
+      setCameraError(
+        name === "NotAllowedError"
+          ? "Permita o acesso à câmara nas definições do navegador."
+          : name === "NotFoundError"
+            ? "Não foi encontrada uma câmara neste dispositivo."
+            : "Não foi possível abrir a câmara. Verifique as permissões e tente novamente."
+      )
+    } finally {
+      setCameraLoading(false)
     }
   }
 
-  const meta = map[status]
-  if (!meta) return null
+  function closeCamera() {
+    streamRef.current?.getTracks().forEach(track => track.stop())
+    streamRef.current = null
+    setCameraOpen(false)
+  }
+
+  function capturePhoto() {
+    const video = videoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setCameraError("A câmara ainda não está pronta. Aguarde um instante.")
+      return
+    }
+
+    const canvas = document.createElement("canvas")
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const context = canvas.getContext("2d")
+    if (!context) {
+      setCameraError("Não foi possível processar a fotografia.")
+      return
+    }
+
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    canvas.toBlob(blob => {
+      if (!blob) {
+        setCameraError("Não foi possível guardar a fotografia. Tente novamente.")
+        return
+      }
+      const photo = new File([blob], `${id}-${Date.now()}.jpg`, { type: "image/jpeg" })
+      onChange(photo)
+      closeCamera()
+    }, "image/jpeg", 0.92)
+  }
 
   return (
-    <div className={`flex items-start gap-5 p-6 rounded-[2rem] border animate-in slide-in-from-top-4 font-mono ${meta.style}`}>
-      <div className="shrink-0 mt-1">{meta.icon}</div>
-      <div className="space-y-1">
-        <h3 className="text-sm font-black uppercase tracking-widest">{meta.title}</h3>
-        <p className="text-xs font-medium opacity-90 leading-relaxed">{meta.desc}</p>
+    <section className="rounded-2xl border border-cyan-500/20 bg-[#0e364a] p-4 sm:p-5">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-white">{title}</h2>
+        {file && <span className="text-xs font-medium text-emerald-300">Carregado</span>}
       </div>
-    </div>
-  )
-}
 
-/* ================= UPLOAD CARD PREMIUM ================= */
+      {preview ? (
+        <div className="mb-3 overflow-hidden rounded-xl border border-cyan-500/20 bg-[#0a2533] p-2">
+          <img src={preview} alt={title} className="max-h-64 w-full rounded-lg object-contain" />
+        </div>
+      ) : (
+        <div className="mb-3 flex min-h-28 items-center justify-center rounded-xl border border-dashed border-cyan-500/25 bg-[#0a2533] text-cyan-100/45">
+          <Image size={34} />
+        </div>
+      )}
 
-function UploadCard({ label, icon, file, setFile, id }: any) {
-  const [preview, setPreview] = useState<string | null>(null)
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFile}
+        className="hidden"
+      />
 
-  useEffect(() => {
-    if (!file) return setPreview(null)
-    const url = URL.createObjectURL(file)
-    setPreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => galleryInputRef.current?.click()}
+          className="flex h-11 items-center justify-center gap-2 rounded-xl border border-cyan-500/25 bg-[#0a2533] px-2 text-xs font-medium text-cyan-100 transition hover:bg-[#124158]"
+        >
+          <Image size={17} />
+          Galeria
+        </button>
 
-  return (
-    <div className="space-y-2">
-      <label className="text-[10px] font-bold font-mono uppercase tracking-widest text-cyan-200/70 ml-1">
-        {label}
-      </label>
-
-      <div className={`relative min-h-[140px] rounded-3xl border-2 border-dashed transition-all flex flex-col items-center justify-center p-4 cursor-pointer overflow-hidden ${
-        preview ? 'border-cyan-400/50 bg-cyan-500/5' : 'border-cyan-500/20 bg-[#0a2533] hover:border-cyan-400/40'
-      }`}>
-        <input
-          type="file"
-          accept="image/*"
-          id={id}
-          onChange={(e) => e.target.files?.[0] && setFile(e.target.files[0])}
-          className="absolute inset-0 opacity-0 cursor-pointer z-10"
-        />
-
-        {preview ? (
-          <div className="relative w-full h-full flex flex-col items-center gap-3">
-            <img src={preview} alt="preview" className="h-24 w-full object-contain rounded-xl" />
-            <span className="text-[9px] font-black font-mono uppercase tracking-widest text-cyan-300 bg-cyan-500/10 px-3 py-1 rounded-full border border-cyan-500/30">
-              Ficheiro Carregado
-            </span>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-3 text-cyan-200/50 group">
-            <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center transition-colors group-hover:text-cyan-400 group-hover:border-cyan-400/40">
-              {icon}
-            </div>
-            <div className="text-center font-mono">
-              <p className="text-[10px] font-bold uppercase tracking-tighter text-cyan-200/80">Toque para digitalizar</p>
-              <p className="text-[8px] font-medium opacity-50 uppercase">JPEG ou PNG suportados</p>
-            </div>
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => void openCamera()}
+          disabled={cameraLoading}
+          className="flex h-11 items-center justify-center gap-2 rounded-xl border border-cyan-500/25 bg-[#0a2533] px-2 text-xs font-medium text-cyan-100 transition hover:bg-[#124158] disabled:opacity-50"
+        >
+          {cameraLoading ? <CircleNotch size={17} className="animate-spin" /> : <Camera size={17} />}
+          {cameraLoading ? "A abrir..." : "Abrir câmara"}
+        </button>
       </div>
-    </div>
+
+      {cameraError && <p role="alert" className="mt-3 text-xs text-red-300">{cameraError}</p>}
+
+      {file && (
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-cyan-500/10 pt-3">
+          <span className="min-w-0 truncate text-xs text-cyan-100/60">{file.name}</span>
+          <button
+            type="button"
+            onClick={() => onChange(null)}
+            className="shrink-0 text-xs font-medium text-red-300 hover:text-red-200"
+          >
+            Remover
+          </button>
+        </div>
+      )}
+
+      {cameraOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" aria-label={`Câmara: ${title}`}>
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-cyan-500/20 bg-[#0e364a]">
+            <div className="flex items-center justify-between border-b border-cyan-500/15 px-4 py-3">
+              <h3 className="text-sm font-semibold text-white">{title}</h3>
+              <button type="button" onClick={closeCamera} className="rounded-lg px-3 py-1.5 text-sm text-cyan-100 hover:bg-white/10">Fechar</button>
+            </div>
+            <video ref={videoRef} autoPlay playsInline muted className="max-h-[65vh] w-full bg-black object-contain" />
+            {cameraError && <p role="alert" className="px-4 pt-3 text-xs text-red-300">{cameraError}</p>}
+            <div className="p-4">
+              <button type="button" onClick={capturePhoto} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 text-sm font-semibold text-white transition hover:bg-cyan-500">
+                <Camera size={19} /> Capturar fotografia
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   )
 }
