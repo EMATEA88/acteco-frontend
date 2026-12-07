@@ -55,36 +55,21 @@ const rechargeImages = import.meta.glob<string>(
 
 
 
-const providerBranding: Record<string, { logo: string }> = {
-
-  UNITEL: { logo: "UNITEL.PNG" },
-
-  BAZZA: { logo: "UNITEL.PNG" },
-
-  MOVICEL: { logo: "MOVICEL.PNG" },
-
-  AFRICELL: { logo: "AFRICELL.PNG" },
-
-  NETONE: { logo: "NETONE.PNG" },
-
-  DSTV: { logo: "DSTV.PNG" },
-
-  ZAP: { logo: "ZAP1.PNG" },
-
-  "ZAP FIBRA": { logo: "ZAP2.PNG" },
-
-  ENDE: { logo: "ENDE.PNG" },
-
-  EPAL: { logo: "EPAL.PNG" },
-
-  BANTUBET: { logo: "BANTUBET.PNG" },
-
-  PREMIERBET: { logo: "PREMIERBET.PNG" },
-
-  BETIKA: { logo: "BETIKA.PNG" }
-
+const providerBranding: Record<string, { logoAliases: string[] }> = {
+  UNITEL: { logoAliases: ["UNITEL"] },
+  BAZZA: { logoAliases: ["UNITEL"] },
+  MOVICEL: { logoAliases: ["MOVICEL"] },
+  AFRICELL: { logoAliases: ["AFRICELL"] },
+  NETONE: { logoAliases: ["NETONE"] },
+  DSTV: { logoAliases: ["DSTV"] },
+  ZAP: { logoAliases: ["ZAP1", "ZAP"] },
+  "ZAP FIBRA": { logoAliases: ["ZAP2", "ZAPFIBRA", "ZAP"] },
+  ENDE: { logoAliases: ["ENDE"] },
+  EPAL: { logoAliases: ["EPAL"] },
+  BANTUBET: { logoAliases: ["BANTUBET"] },
+  PREMIERBET: { logoAliases: ["PREMIERBET", "PREMIEBET"] },
+  BETIKA: { logoAliases: ["BETIKA"] },
 };
-
 
 
 // =====================================================
@@ -220,97 +205,51 @@ export default function PurchaseModal({
 
 
   const getOperatorInfo = (text: string = "") => {
-
     const upperText = text.toUpperCase();
-
     let operatorKey: string | null = null;
 
-
-
     if (upperText.includes("UNITEL") || upperText.includes("BAZZA")) {
-
       operatorKey = "UNITEL";
-
     } else if (upperText.includes("MOVICEL")) {
-
       operatorKey = "MOVICEL";
-
     } else if (upperText.includes("AFRICELL")) {
-
       operatorKey = "AFRICELL";
-
     } else if (upperText.includes("BANTUBET")) {
-
       operatorKey = "BANTUBET";
-
-    } else if (upperText.includes("PREMIERBET")) {
-
+    } else if (upperText.includes("PREMIERBET") || upperText.includes("PREMIEBET")) {
       operatorKey = "PREMIERBET";
-
     } else if (upperText.includes("BETIKA")) {
-
       operatorKey = "BETIKA";
-
     } else if (upperText.includes("DSTV")) {
-
       operatorKey = "DSTV";
-
+    } else if (upperText.includes("ZAP FIBRA")) {
+      operatorKey = "ZAP FIBRA";
     } else if (upperText.includes("ZAP")) {
-
       operatorKey = "ZAP";
-
     } else if (upperText.includes("ENDE")) {
-
       operatorKey = "ENDE";
-
     } else if (upperText.includes("EPAL")) {
-
       operatorKey = "EPAL";
-
     }
-
-
 
     if (operatorKey) {
+      const aliases = providerBranding[operatorKey]?.logoAliases ?? [];
+      const normalizedAliases = aliases.map((alias) => alias.toLowerCase());
 
-      const brand = providerBranding[operatorKey];
-
-      if (brand) {
-
-        const targetFileName = brand.logo.toLowerCase();
-
-        for (const path in rechargeImages) {
-
-          if (path.toLowerCase().endsWith(targetFileName)) {
-
-            return {
-
-              name: operatorKey,
-
-              logoUrl: rechargeImages[path]
-
-            };
-
-          }
-
+      for (const [path, imageUrl] of Object.entries(rechargeImages)) {
+        const fileName = path.split("/").pop()?.replace(/\.[^.]+$/, "").toLowerCase() ?? "";
+        if (normalizedAliases.includes(fileName)) {
+          return { name: operatorKey, logoUrl: imageUrl };
         }
-
       }
 
+      // Não usar o logótipo da EMATEA como substituto do logótipo
+      // de uma operadora. O componente apresenta um ícone neutro.
+      return { name: operatorKey, logoUrl: null as string | null };
     }
 
-
-
-    return {
-
-      name: plan.name,
-
-      logoUrl: "/logo.png"
-
-    };
-
+    return { name: plan.name, logoUrl: null as string | null };
   };
-
 
 
   // ===================================================
@@ -1203,188 +1142,130 @@ export default function PurchaseModal({
 
 
 
-const response = (await purchaseService.purchase({
-
+const apiResult = await purchaseService.purchase({
   planId: plan.id,
-
   customerReference: purchaseCustomerReference,
-
   customerName: customerNameForPurchase,
-
   customerNotification: notification,
+  amount: payableAmount,
+}) as any;
 
-  amount: payableAmount
+// purchaseService pode devolver o payload diretamente ou dentro de Axios.data.
+const response = apiResult?.data ?? apiResult;
+const payload = response?.data ?? response;
+const akiResponse =
+  payload?.akiResponse ??
+  response?.akiResponse ??
+  payload?.providerResponse ??
+  payload;
 
-})) as any;
-
-
-
-      const akiResponse =
-
-        response?.akiResponse ??
-
-        response?.data?.akiResponse ??
-
-        response?.data ??
-
-        response;
-
-
-
-        const purchaseStatus = String(
-
+const rawStatus =
+  payload?.status ??
+  payload?.serviceRequest?.status ??
+  payload?.serviceRequestStatus ??
   response?.status ??
-
-  response?.data?.status ??
-
   akiResponse?.Status ??
-
   akiResponse?.status ??
-
-  ""
-
-)
-
-  .trim()
-
-  .toUpperCase();
-
-
+  "";
+const purchaseStatus = String(rawStatus).trim().toUpperCase();
 
 const isRejected =
+  payload?.success === false ||
   response?.success === false ||
-  purchaseStatus === "FAILED" ||
-  purchaseStatus === "REJECTED";
+  ["FAILED", "REJECTED", "CANCELLED"].includes(purchaseStatus);
 
-const pending =
-  !isRejected && (
-    response?.pending === true ||
-    purchaseStatus === "RUNNING" ||
-    purchaseStatus === "PENDING" ||
-    purchaseStatus === "IN_PROGRESS" ||
-    purchaseStatus === "PROVIDER_TIMEOUT"
-  );
+const pending = !isRejected && (
+  payload?.pending === true ||
+  response?.pending === true ||
+  ["RUNNING", "PENDING", "IN_PROGRESS", "PROVIDER_TIMEOUT", "PROCESSING", "UNKNOWN"].includes(purchaseStatus)
+);
 
-const isSuccessful =
-  !isRejected &&
-  !pending &&
-  (
-    purchaseStatus === "SUCCESS" ||
-    purchaseStatus === "COMPLETED" ||
-    response?.success === true
-  );
-
-const normalizedStatus =
-  pending
-    ? (purchaseStatus === "PROVIDER_TIMEOUT" ? "PROVIDER_TIMEOUT" : "IN_PROGRESS")
-    : isRejected
-      ? "REJECTED"
-      : isSuccessful
-        ? "SUCCESS"
-        : "UNKNOWN";
+const isSuccessful = !isRejected && !pending && (
+  ["SUCCESS", "COMPLETED", "SUCCEEDED"].includes(purchaseStatus) ||
+  payload?.success === true ||
+  response?.success === true
+);
 
 if (!isSuccessful && !pending) {
-  const rejectionMessage =
-    response?.message ??
-    response?.data?.message ??
-    akiResponse?.Response?.Description ??
-    akiResponse?.response?.Description ??
-    (normalizedStatus === "REJECTED"
-      ? "A operadora rejeitou a operação. O valor não foi confirmado como pago."
-      : "A AKI não confirmou o sucesso da operação. Consulte o histórico antes de tentar novamente.");
-
   setResultData({
     success: false,
-    errorMessage: rejectionMessage
+    errorMessage:
+      payload?.message ??
+      response?.message ??
+      akiResponse?.Response?.Description ??
+      akiResponse?.response?.Description ??
+      "A operação ainda não foi confirmada. Consulte o histórico antes de tentar novamente.",
   });
   return;
 }
 
+let transactionExtraInfo =
+  akiResponse?.Transaction_ExtraInfo ??
+  akiResponse?.transaction_ExtraInfo ??
+  akiResponse?.ExtraInfo ??
+  akiResponse?.extraInfo ??
+  null;
 
+if (typeof transactionExtraInfo === "string") {
+  try {
+    transactionExtraInfo = JSON.parse(transactionExtraInfo);
+  } catch {
+    transactionExtraInfo = null;
+  }
+}
 
-      let transactionExtraInfo =
+const customerName =
+  transactionExtraInfo?.CustomerName ??
+  transactionExtraInfo?.customerName ??
+  extractCustomerName(customerInfo);
 
-        akiResponse?.Transaction_ExtraInfo ??
+const operationId =
+  payload?.serviceRequestId ??
+  payload?.serviceRequest?.id ??
+  payload?.transactionId ??
+  payload?.transaction?.id ??
+  response?.serviceRequestId ??
+  response?.transactionId ??
+  akiResponse?.Transaction_ID ??
+  akiResponse?.transactionId ??
+  akiResponse?.Order_ID ??
+  akiResponse?.orderId ??
+  null;
 
-        akiResponse?.transaction_ExtraInfo ??
+const transaction = {
+  id: operationId ? String(operationId) : null,
+  client: purchaseCustomerReference,
+  operator: operatorInfo.name,
+  amount: payableAmount,
+  currency: "AOA",
+  createdAt:
+    payload?.createdAt ??
+    payload?.created_at ??
+    new Date().toISOString(),
+  status: pending ? "IN_PROGRESS" : "SUCCESS",
+  voucherPIN:
+    transactionExtraInfo?.VoucherPIN ??
+    transactionExtraInfo?.voucherPIN ??
+    null,
+  voucherValue:
+    transactionExtraInfo?.VoucherValue ??
+    transactionExtraInfo?.voucherValue ??
+    null,
+  customerName,
+  customerAddress: customerInfo?.Address ?? customerInfo?.address ?? null,
+  invoiceNumber: customerInfo?.Invoice_Number ?? customerInfo?.invoiceNumber ?? null,
+  clientNumber:
+    customerInfo?.Client_Number ??
+    customerInfo?.clientNumber ??
+    purchaseCustomerReference,
+  extraInfo: transactionExtraInfo,
+};
 
-        akiResponse?.ExtraInfo ??
-
-        akiResponse?.extraInfo ??
-
-        null;
-
-
-
-      if (typeof transactionExtraInfo === "string") {
-
-        try {
-
-          transactionExtraInfo = JSON.parse(transactionExtraInfo);
-
-        } catch {}
-
-      }
-
-
-
-      const customerName =
-
-        transactionExtraInfo?.CustomerName ??
-
-        transactionExtraInfo?.customerName ??
-
-        extractCustomerName(customerInfo);
-
-
-
-      const transaction = {
-
-        id:
-
-          akiResponse?.Transaction_ID ??
-
-          akiResponse?.transactionId ??
-
-          response?.serviceRequestId ??
-
-          `TXN-${Math.floor(100000 + Math.random() * 900000)}`,
-
-        client: purchaseCustomerReference,
-
-        operator: operatorInfo.name,
-
-        amount: payableAmount,
-
-        currency: "AOA",
-
-        createdAt: new Date().toISOString(),
-
-        status: normalizedStatus,
-
-        voucherPIN: transactionExtraInfo?.VoucherPIN ?? transactionExtraInfo?.voucherPIN ?? null,
-
-        voucherValue: transactionExtraInfo?.VoucherValue ?? transactionExtraInfo?.voucherValue ?? null,
-
-        customerName,
-
-        customerAddress: customerInfo?.Address ?? customerInfo?.address ?? null,
-
-        invoiceNumber: customerInfo?.Invoice_Number ?? customerInfo?.invoiceNumber ?? null,
-
-        clientNumber: customerInfo?.Client_Number ?? customerInfo?.clientNumber ?? purchaseCustomerReference,
-
-        extraInfo: transactionExtraInfo
-
-      };
-
-
-
-      setResultData({
-        success: true,
-        pending,
-        transaction
-      });
+setResultData({
+  success: true,
+  pending,
+  transaction,
+});
 
     } catch (error: any) {
       const errorData = error?.response?.data ?? {};
@@ -1406,7 +1287,7 @@ if (!isSuccessful && !pending) {
     success: true,
     pending: true,
     transaction: {
-      id: errorData.serviceRequestId ?? errorData.transactionId ?? "N/D",
+      id: errorData.serviceRequestId ?? errorData.transactionId ?? errorData.id ?? null,
       client: referenceForPending,
       operator: operatorInfo.name,
       amount: payableAmount,
@@ -1473,11 +1354,15 @@ if (!isSuccessful && !pending) {
               <div className="px-5 pt-5 pb-4 sm:px-6">
                 <div className="flex items-start gap-3.5">
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-white flex items-center justify-center ring-1 ring-[#0ea5e9]/30">
-                    <img
-                      src={operatorInfo.logoUrl}
-                      alt={operatorInfo.name}
-                      className="h-full w-full object-contain"
-                    />
+                    {operatorInfo.logoUrl ? (
+                      <img
+                        src={operatorInfo.logoUrl}
+                        alt={`Logótipo ${operatorInfo.name}`}
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <Receipt size={28} weight="duotone" className="text-sky-700" />
+                    )}
                   </div>
 
                   <div className="min-w-0 flex-1 pt-0.5">
@@ -1747,15 +1632,15 @@ if (!isSuccessful && !pending) {
 
                 <div className="w-16 h-16 rounded-full border border-[#0ea5e9]/40 bg-[#0c4a6e] flex items-center justify-center overflow-hidden shadow-lg">
 
-                  <img
-
-                    src={operatorInfo.logoUrl}
-
-                    alt={operatorInfo.name}
-
-                    className="w-full h-full object-cover rounded-full"
-
-                  />
+                  {operatorInfo.logoUrl ? (
+                    <img
+                      src={operatorInfo.logoUrl}
+                      alt={`Logótipo ${operatorInfo.name}`}
+                      className="w-full h-full object-contain rounded-full"
+                    />
+                  ) : (
+                    <Receipt size={30} weight="duotone" className="text-sky-200" />
+                  )}
 
                 </div>
 
@@ -1850,46 +1735,26 @@ if (!isSuccessful && !pending) {
                   <div className="flex items-center gap-1.5">
 
                     <span className="text-[11px] text-white font-mono font-semibold">
-
-                      {String(resultData.transaction?.id ?? "N/D")}
-
+                      {resultData.transaction?.id
+                        ? String(resultData.transaction.id)
+                        : "Aguardando confirmação"}
                     </span>
 
-
-
-                    <button
-
-                      type="button"
-
-                      onClick={() =>
-
-                        copyToClipboard(
-
-                          String(resultData.transaction?.id ?? ""),
-
-                          "transactionId"
-
-                        )
-
-                      }
-
-                      className="text-[#7dd3fc] hover:text-white transition-colors cursor-pointer"
-
-                      title="Copiar ID da operação"
-
-                    >
-
-                      {copiedField === "transactionId" ? (
-
-                        <Check size={12} className="text-[#34d399]" />
-
-                      ) : (
-
-                        <Copy size={12} />
-
-                      )}
-
-                    </button>
+                    {resultData.transaction?.id && (
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(String(resultData.transaction.id), "transactionId")}
+                        className="text-[#7dd3fc] hover:text-white transition-colors cursor-pointer"
+                        title="Copiar ID da operação"
+                        aria-label="Copiar ID da operação"
+                      >
+                        {copiedField === "transactionId" ? (
+                          <Check size={12} className="text-[#34d399]" />
+                        ) : (
+                          <Copy size={12} />
+                        )}
+                      </button>
+                    )}
 
                   </div>
 
