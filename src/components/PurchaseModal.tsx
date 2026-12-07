@@ -1636,7 +1636,7 @@ setResultData({
                     <img
                       src={operatorInfo.logoUrl}
                       alt={`Logótipo ${operatorInfo.name}`}
-                      className="w-full h-full object-contain rounded-full"
+                      className="w-full h-full object-contain object-center"
                     />
                   ) : (
                     <Receipt size={30} weight="duotone" className="text-sky-200" />
